@@ -595,7 +595,7 @@ public partial class MainWindow : Window
         foreach (var hex in ThemeService.FixedPalette)
         {
             var brush = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex)!);
-            var btn = new Button
+            var btn = new System.Windows.Controls.Button
             {
                 Width = 28, Height = 28, Margin = new Thickness(2),
                 Background = brush, BorderBrush = brush, Tag = hex,
@@ -765,18 +765,18 @@ public partial class MainWindow : Window
         TasksPanel.Children.Clear();
         foreach (var t in App.Tasks.Items)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
-            var check = new CheckBox { IsChecked = t.Done, Tag = t.Id, VerticalAlignment = VerticalAlignment.Center };
-            check.Checked += (_, _) => App.Tasks.Toggle((Guid)((CheckBox)_).Tag);
-            check.Unchecked += (_, _) => App.Tasks.Toggle((Guid)((CheckBox)_).Tag);
+            var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
+            var check = new System.Windows.Controls.CheckBox { IsChecked = t.Done, Tag = t.Id, VerticalAlignment = VerticalAlignment.Center };
+            check.Checked += (_, _) => App.Tasks.Toggle((Guid)((System.Windows.Controls.CheckBox)_).Tag);
+            check.Unchecked += (_, _) => App.Tasks.Toggle((Guid)((System.Windows.Controls.CheckBox)_).Tag);
             var label = new TextBlock
             {
                 Text = t.Text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0),
                 TextDecorations = t.Done ? TextDecorations.Strikethrough : null,
                 Foreground = (System.Windows.Media.Brush)FindResource("IslandForeground"),
             };
-            var del = new Button { Content = "✕", Width = 26, Margin = new Thickness(8, 0, 0, 0), Tag = t.Id };
-            del.Click += (_, _) => { App.Tasks.Remove((Guid)((Button)_).Tag); RefreshTasks(); };
+            var del = new System.Windows.Controls.Button { Content = "✕", Width = 26, Margin = new Thickness(8, 0, 0, 0), Tag = t.Id };
+            del.Click += (_, _) => { App.Tasks.Remove((Guid)((System.Windows.Controls.Button)_).Tag); RefreshTasks(); };
             row.Children.Add(check);
             row.Children.Add(label);
             row.Children.Add(del);
