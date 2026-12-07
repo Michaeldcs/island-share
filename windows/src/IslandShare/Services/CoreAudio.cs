@@ -119,4 +119,148 @@ public static class CoreAudio
         if (meter is null) return null;
         return meter.GetPeakValue(out var peak) == 0 ? peak : null;
     }
+
+    // ---------- Mixer por app (v2): sessões de áudio via IAudioSessionManager2 ----------
+
+    [Guid("BFA971F1-4D5E-40BB-935E-967039BFBEE4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionManager
+    {
+        int GetAudioSessionControl([MarshalAs(UnmanagedType.LPStruct)] Guid sessionId, uint streamFlags,
+            out IAudioSessionControl sessionControl);
+        int GetSimpleAudioVolume([MarshalAs(UnmanagedType.LPStruct)] Guid sessionId, uint streamFlags,
+            out ISimpleAudioVolume audioVolume);
+    }
+
+    [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionManager2 : IAudioSessionManager
+    {
+        int GetSessionEnumerator(out IAudioSessionEnumerator enumerator);
+        int RegisterSessionNotification(IntPtr notification);
+        int UnregisterSessionNotification(IntPtr notification);
+        int RegisterDuckNotification([MarshalAs(UnmanagedType.LPWStr)] string sessionId, IntPtr notification);
+        int UnregisterDuckNotification(IntPtr notification);
+    }
+
+    [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionEnumerator
+    {
+        int GetCount(out int count);
+        int GetSession(int index, out IAudioSessionControl session);
+    }
+
+    [Guid("F4B1A599-7266-4319-A8CA-E70ACB11E8CD"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionControl
+    {
+        int GetState(out int state); // 0 = inativa, 1 = ativa, 2 = expirada
+        int GetDisplayName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+        int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name, IntPtr eventContext);
+        int GetIconPath([MarshalAs(UnmanagedType.LPWStr)] out string path);
+        int SetIconPath([MarshalAs(UnmanagedType.LPWStr)] string path, IntPtr eventContext);
+        int GetGroupingParam(out Guid groupingParam);
+        int SetGroupingParam([MarshalAs(UnmanagedType.LPStruct)] Guid groupingParam, IntPtr eventContext);
+        int RegisterAudioSessionNotification(IntPtr notification);
+        int UnregisterAudioSessionNotification(IntPtr notification);
+    }
+
+    [Guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioSessionControl2 : IAudioSessionControl
+    {
+        int GetSessionIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
+        int GetProcessId(out uint processId);
+        int IsSystemSoundsSession([MarshalAs(UnmanagedType.Bool)] out bool isSystem);
+        int SetDuckingPreference([MarshalAs(UnmanagedType.Bool)] bool optOut);
+    }
+
+    [Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ISimpleAudioVolume
+    {
+        int SetMasterVolume(float level, IntPtr eventContext);
+        int GetMasterVolume(out float level);
+        int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, IntPtr eventContext);
+        int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+
+    public sealed record AudioSessionInfo(
+        string InstanceId, string Name, uint ProcessId, float Volume, bool Muted, float Peak);
+
+    /// <summary>Sessões de áudio não expiradas do dispositivo de saída padrão,
+    /// com volume e pico atual. Lista vazia = nenhum app com sessão (ou API indisponível).</summary>
+    public static IReadOnlyList<AudioSessionInfo> GetAudioSessions()
+    {
+        var list = new List<AudioSessionInfo>();
+        try
+        {
+            var manager = GetEndpoint<IAudioSessionManager2>(EDataFlow.Render);
+            if (manager is null) return list;
+            if (manager.GetSessionEnumerator(out var enumerator) != 0 || enumerator is null) return list;
+            if (enumerator.GetCount(out var count) != 0) return list;
+            for (var i = 0; i < count; i++)
+            {
+                try
+                {
+                    if (enumerator.GetSession(i, out var control) != 0 || control is null) continue;
+                    var control2 = (IAudioSessionControl2)control;
+                    control.GetState(out var state);
+                    if (state == 2) continue; // expirada
+                    control2.GetSessionInstanceIdentifier(out var instanceId);
+                    control2.GetProcessId(out var pid);
+                    control.GetDisplayName(out var displayName);
+                    var name = !string.IsNullOrWhiteSpace(displayName) ? displayName : ProcessName(pid);
+                    float volume = 1, peak = 0;
+                    var muted = false;
+                    if (control.GetGroupingParam(out var guid) == 0
+                        && manager.GetSimpleAudioVolume(guid, 0, out var simple) == 0 && simple is not null)
+                    {
+                        simple.GetMasterVolume(out volume);
+                        simple.GetMute(out muted);
+                    }
+                    try
+                    {
+                        var meter = (IAudioMeterInformation)control;
+                        meter.GetPeakValue(out peak);
+                    }
+                    catch { /* sem medidor para esta sessão */ }
+                    list.Add(new AudioSessionInfo(instanceId ?? "", name, pid, volume, muted, peak));
+                }
+                catch { /* uma sessão ruim não derruba o mixer */ }
+            }
+        }
+        catch { }
+        return list;
+    }
+
+    /// <summary>Define o volume (0..1) de uma sessão, localizada pelo InstanceId.</summary>
+    public static void SetSessionVolume(string instanceId, float level)
+    {
+        try
+        {
+            var manager = GetEndpoint<IAudioSessionManager2>(EDataFlow.Render);
+            if (manager is null) return;
+            if (manager.GetSessionEnumerator(out var enumerator) != 0 || enumerator is null) return;
+            if (enumerator.GetCount(out var count) != 0) return;
+            for (var i = 0; i < count; i++)
+            {
+                if (enumerator.GetSession(i, out var control) != 0 || control is null) continue;
+                var control2 = (IAudioSessionControl2)control;
+                control2.GetSessionInstanceIdentifier(out var id);
+                if (!string.Equals(id, instanceId, StringComparison.Ordinal)) continue;
+                if (control.GetGroupingParam(out var guid) == 0
+                    && manager.GetSimpleAudioVolume(guid, 0, out var simple) == 0 && simple is not null)
+                    simple.SetMasterVolume(Math.Clamp(level, 0, 1), IntPtr.Zero);
+                return;
+            }
+        }
+        catch { }
+    }
+
+    private static string ProcessName(uint pid)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch { return "App de áudio"; }
+    }
 }

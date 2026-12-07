@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.islandshare.HttpRequestParserTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-07T03:05:21" hostname="runnervm5g69j" time="0.026">
+  <properties/>
+  <testcase name="streaming body stops at content-length" classname="com.islandshare.HttpRequestParserTest" time="0.01"/>
+  <testcase name="parse query string" classname="com.islandshare.HttpRequestParserTest" time="0.0"/>
+  <testcase name="malformed request line throws" classname="com.islandshare.HttpRequestParserTest" time="0.001"/>
+  <testcase name="read chunked body" classname="com.islandshare.HttpRequestParserTest" time="0.001"/>
+  <testcase name="parse absolute-form target" classname="com.islandshare.HttpRequestParserTest" time="0.001"/>
+  <testcase name="read content-length body" classname="com.islandshare.HttpRequestParserTest" time="0.009"/>
+  <testcase name="decode plus handling" classname="com.islandshare.HttpRequestParserTest" time="0.001"/>
+  <testcase name="split target without query" classname="com.islandshare.HttpRequestParserTest" time="0.0"/>
+  <testcase name="parse simple GET head" classname="com.islandshare.HttpRequestParserTest" time="0.0"/>
+  <testcase name="streaming chunked body decodes on the fly" classname="com.islandshare.HttpRequestParserTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

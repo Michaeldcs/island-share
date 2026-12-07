@@ -1,9 +1,12 @@
+using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using IslandShare.Protocol;
@@ -16,8 +19,40 @@ public partial class MainWindow : Window
     private const int WM_HOTKEY = 0x0312;
     private const int WM_CLIPBOARDUPDATE = 0x031D;
     private const int HOTKEY_MIC = 9001;
+    private const int HOTKEY_TAB_BASE = 9100; // Ctrl+Shift+1..6 -> 9101..9106
     private const int MOD_CONTROL = 0x0002;
     private const int MOD_ALT = 0x0001;
+    private const int MOD_SHIFT = 0x0004;
+
+    // Aba de cada atalho Ctrl+Shift+N (1=Tocando, 2=Prateleira, 3=Notas,
+    // 4=Tarefas, 5=Pomodoro, 6=Clima) — índices do TabControl.
+    private static readonly int[] TabHotkeyTargets = { 0, 5, 1, 2, 3, 4 };
+
+    private static readonly HttpClient _http = new()
+    {
+        Timeout = TimeSpan.FromSeconds(10),
+    };
+
+    private readonly System.Windows.Forms.Screen _screen;
+    private readonly bool _isPrimary;
+    private readonly PomodoroTimer _pomodoro = new();
+    private readonly DispatcherTimer _pomodoroTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _mixerTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private readonly Dictionary<string, (IReadOnlyList<LrcLyrics.LyricLine> Synced, string Plain)> _lyricsCache = new();
+    private IReadOnlyList<LrcLyrics.LyricLine> _lyricsLines = Array.Empty<LrcLyrics.LyricLine>();
+    private string _lyricsFor = "";
+    private string _mixerSignature = "";
+    private Guid? _selectedNoteId;
+    private string? _lastAgentNote;
+    private DateTimeOffset _lastAgentNoteAt;
+    private bool _showingTransfer;
+    private bool _hotkeysRegistered;
+    private bool _loadingUi; // true enquanto LoadSettingsIntoUi sincroniza os controles
+
+    static MainWindow()
+    {
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("IslandShare/2.0");
+    }
 
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
@@ -37,14 +72,30 @@ public partial class MainWindow : Window
     private bool _isFullscreen;
     private bool _suppressVolumeSlider;
 
-    public MainWindow()
+    public MainWindow() : this(System.Windows.Forms.Screen.PrimaryScreen!, isPrimary: true)
     {
+    }
+
+    public MainWindow(System.Windows.Forms.Screen screen, bool isPrimary)
+    {
+        _screen = screen ?? System.Windows.Forms.Screen.PrimaryScreen!;
+        _isPrimary = isPrimary;
         InitializeComponent();
         Loaded += OnLoaded;
         Closed += (_, _) => Cleanup();
         _collapseTimer.Tick += (_, _) => { _collapseTimer.Stop(); Collapse(); };
         _pollTimer.Tick += (_, _) => PollFullscreen();
-        _mediaTimer.Tick += async (_, _) => await _media.RefreshAsync();
+        _mediaTimer.Tick += async (_, _) => { await _media.RefreshAsync(); UpdateLyricsDisplay(); };
+        _pomodoroTimer.Tick += (_, _) => PomodoroTick();
+        _mixerTimer.Tick += (_, _) => RefreshMixer();
+        _pomodoro.Finished += () => Dispatcher.Invoke(() =>
+        {
+            var msg = _pomodoro.IsBreak ? "Foco terminado — pausa de descanso." : "Pausa terminada — de volta ao foco.";
+            NotificationService.ShowToast("Island Share — Pomodoro", msg);
+            PomodoroState.Text = msg;
+            PomodoroStartButton.Content = "Start";
+            UpdatePillSubtitle();
+        });
         _calls.CallStateChanged += (inCall, dur) => Dispatcher.Invoke(() =>
         {
             CallTimer.Visibility = inCall ? Visibility.Visible : Visibility.Collapsed;
@@ -55,6 +106,8 @@ public partial class MainWindow : Window
         App.Clipboard.Changed += () => Dispatcher.Invoke(RefreshClipboard);
         App.Shelf.Changed += () => Dispatcher.Invoke(RefreshShelf);
         App.Reminders.Changed += () => Dispatcher.Invoke(RefreshReminders);
+        App.Notes.Changed += () => Dispatcher.Invoke(RefreshNotes); // v2
+        App.Tasks.Changed += () => Dispatcher.Invoke(RefreshTasks); // v2
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -62,10 +115,22 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         var source = HwndSource.FromHwnd(hwnd);
         source.AddHook(WndProc);
-        RegisterHotKey(hwnd, HOTKEY_MIC, MOD_CONTROL | MOD_ALT, 0x4D); // Ctrl+Alt+M
-        AddClipboardFormatListener(hwnd);
-        ApplyTheme(App.Settings.Theme);
+        if (_isPrimary)
+        {
+            // Atalhos globais só na janela principal (as demais brigariam pelo mesmo).
+            _hotkeysRegistered = RegisterHotKey(hwnd, HOTKEY_MIC, MOD_CONTROL | MOD_ALT, 0x4D); // Ctrl+Alt+M
+            for (var i = 0; i < TabHotkeyTargets.Length; i++)
+            {
+                if (!RegisterHotKey(hwnd, HOTKEY_TAB_BASE + i + 1, MOD_CONTROL | MOD_SHIFT, (uint)(0x31 + i)))
+                    _hotkeysRegistered = false; // Ctrl+Shift+1..6
+            }
+            if (!_hotkeysRegistered)
+                HotkeyStatus.Text = "Alguns atalhos globais não puderam ser registrados (outro app já usa). A ilha continua funcionando sem eles.";
+            AddClipboardFormatListener(hwnd);
+        }
+        ApplyTheme();
         LoadSettingsIntoUi();
+        BuildFixedColorButtons();
         CenterTop();
         _perf.Initialize();
         _fps.Start();
@@ -75,8 +140,16 @@ public partial class MainWindow : Window
         RefreshShelf();
         RefreshClipboard();
         RefreshReminders();
+        RefreshNotes();
+        RefreshTasks();
+        RefreshAgents();
+        UpdatePomodoroUi();
+        _ = RefreshWeatherAsync();
         _pollTimer.Start();
         _mediaTimer.Start();
+        _pomodoroTimer.Start();
+        _mixerTimer.Start();
+        RefreshMixer();
         UpdateVolumeSlider();
         var brightness = QuickControlsService.GetBrightness();
         if (brightness is not null) { _suppressVolumeSlider = true; BrightnessSlider.Value = brightness.Value; _suppressVolumeSlider = false; }
@@ -99,6 +172,16 @@ public partial class MainWindow : Window
             var muted = CoreAudio.ToggleMicMute();
             PillSubtitle.Text = muted == true ? "Microfone silenciado (Ctrl+Alt+M)" : "Microfone ativo (Ctrl+Alt+M)";
             handled = true;
+        }
+        else if (msg == WM_HOTKEY)
+        {
+            var id = wParam.ToInt32() - HOTKEY_TAB_BASE; // 1..6
+            if (id >= 1 && id <= TabHotkeyTargets.Length)
+            {
+                Expand();
+                MainTabs.SelectedIndex = TabHotkeyTargets[id - 1];
+                handled = true;
+            }
         }
         else if (msg == WM_CLIPBOARDUPDATE)
         {
@@ -123,9 +206,16 @@ public partial class MainWindow : Window
 
     private void Cleanup()
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        UnregisterHotKey(hwnd, HOTKEY_MIC);
-        RemoveClipboardFormatListener(hwnd);
+        if (_isPrimary)
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            UnregisterHotKey(hwnd, HOTKEY_MIC);
+            for (var i = 1; i <= TabHotkeyTargets.Length; i++)
+                UnregisterHotKey(hwnd, HOTKEY_TAB_BASE + i);
+            RemoveClipboardFormatListener(hwnd);
+        }
+        _pomodoroTimer.Stop();
+        _mixerTimer.Stop();
         _perf.Dispose();
         _fps.Dispose();
         _calls.Dispose();
@@ -136,8 +226,14 @@ public partial class MainWindow : Window
 
     private void CenterTop()
     {
-        Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
-        Top = App.Settings.NotchDocked ? 0 : 6;
+        // Coordenadas do monitor desta janela (WPF usa unidades independentes
+        // de DPI; a escala vem da relação do monitor principal).
+        var scale = System.Windows.Forms.Screen.PrimaryScreen is { } primary && primary.Bounds.Width > 0
+            ? SystemParameters.PrimaryScreenWidth / primary.Bounds.Width
+            : 1.0;
+        var bounds = _screen.Bounds;
+        Left = bounds.Left * scale + (bounds.Width * scale - Width) / 2;
+        Top = App.Settings.NotchDocked ? bounds.Top * scale : bounds.Top * scale + 6;
     }
 
     private void Expand()
@@ -185,7 +281,7 @@ public partial class MainWindow : Window
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         Expand();
-        MainTabs.SelectedIndex = 5;
+        MainTabs.SelectedIndex = 10; // Controles
     }
 
     // ---------- Tela cheia / faixa de jogos ----------
@@ -231,7 +327,37 @@ public partial class MainWindow : Window
         PlayPauseButton.Content = _media.IsPlaying ? "⏸" : "▶";
         MediaPosition.Text = _media.Duration > TimeSpan.Zero
             ? $"{_media.Position:mm\\:ss} / {_media.Duration:mm\\:ss}" : "";
-        if (!_expanded) PillTitle.Text = _media.IsPlaying ? $"▶ {_media.Title}" : "Island Share";
+        if (!_expanded) PillTitle.Text = _media.IsPlaying ? $"▶ {_media.Title}" : "Island Share v2";
+        _ = FetchLyricsAsync();
+        UpdatePillSubtitle();
+    }
+
+    /// <summary>Live Activities na pílula: só o que está acontecendo de verdade —
+    /// transferência, chamada, Pomodoro, música ou agente que terminou há pouco.</summary>
+    private void UpdatePillSubtitle()
+    {
+        if (_showingTransfer) return; // a transferência manda no subtítulo
+        if (_calls.InCall)
+        {
+            PillSubtitle.Text = "Em chamada — Ctrl+Alt+M silencia o mic";
+            return;
+        }
+        if (_pomodoro.Running)
+        {
+            PillSubtitle.Text = $"🍅 Pomodoro {(_pomodoro.IsBreak ? "pausa" : "foco")} — {_pomodoro.Remaining:mm\\:ss} restantes";
+            return;
+        }
+        if (_media.IsPlaying)
+        {
+            PillSubtitle.Text = $"▶ {_media.Title} — {_media.Artist}";
+            return;
+        }
+        if (_lastAgentNote is not null && DateTimeOffset.Now - _lastAgentNoteAt < TimeSpan.FromMinutes(30))
+        {
+            PillSubtitle.Text = _lastAgentNote;
+            return;
+        }
+        PillSubtitle.Text = "Acer Nitro · pronto para receber";
     }
 
     private async void PlayPause_Click(object sender, RoutedEventArgs e) => await _media.TogglePlayPauseAsync();
@@ -252,7 +378,7 @@ public partial class MainWindow : Window
         {
             App.Shelf.Add(files);
             Expand();
-            MainTabs.SelectedIndex = 1;
+            MainTabs.SelectedIndex = 5; // Prateleira
         }
     }
 
@@ -381,27 +507,40 @@ public partial class MainWindow : Window
 
     public void ShowTransferProgress(string fileName, double progress)
     {
+        _showingTransfer = progress < 1;
         TransferBar.Visibility = Visibility.Visible;
         TransferBar.Value = progress;
         PillSubtitle.Text = $"Recebendo {Path.GetFileName(fileName)}… {(int)(progress * 100)}%";
         if (!_expanded && Height < 64) Height = 64;
-        if (progress >= 1) TransferBar.Visibility = Visibility.Collapsed;
+        if (progress >= 1)
+        {
+            TransferBar.Visibility = Visibility.Collapsed;
+            UpdatePillSubtitle();
+        }
     }
 
     public void ShowReceived(TransferCompletedEventArgs args)
     {
+        _showingTransfer = false;
         PillSubtitle.Text = $"Recebido ✓ {args.Files.Count} arquivo(s) de {args.Sender.Alias}";
         TransferBar.Visibility = Visibility.Collapsed;
         Expand();
-        MainTabs.SelectedIndex = 3;
+        MainTabs.SelectedIndex = 7; // Dispositivos
     }
 
     // ---------- Controles / configurações ----------
 
     private void LoadSettingsIntoUi()
     {
+        _loadingUi = true;
         var s = App.Settings;
-        ThemeBox.SelectedIndex = s.Theme switch { "glass" => 1, "acrylic" => 2, _ => 0 };
+        ThemeBox.SelectedIndex = s.ThemeSkin switch { "glass" => 1, "acrylic" => 2, "notch" => 3, "neon" => 4, _ => 0 };
+        AutoWallpaperBox.IsChecked = s.AutoWallpaperColor;
+        AllMonitorsBox.IsChecked = s.ShowOnAllMonitors;
+        StartWithWindowsBox.IsChecked = StartupService.IsEnabled();
+        WeatherLatBox.Text = s.WeatherLatitude.ToString(CultureInfo.InvariantCulture);
+        WeatherLonBox.Text = s.WeatherLongitude.ToString(CultureInfo.InvariantCulture);
+        WeatherCity.Text = s.WeatherCity;
         NotchDockedBox.IsChecked = s.NotchDocked;
         HideFullscreenBox.IsChecked = s.HideOnFullscreen;
         GameStripBox.IsChecked = s.ShowGameStrip;
@@ -409,30 +548,80 @@ public partial class MainWindow : Window
         ReceiveFolderBox.Text = s.ReceiveFolder;
         AutoAcceptBox.IsChecked = s.AutoAcceptTrustedOnly;
         AutoOpenBox.IsChecked = s.AutoOpenReceiveFolder;
+        _loadingUi = false;
+    }
+
+    /// <summary>Aplica a skin + destaque atuais (ThemeService) e o blur acrílico
+    /// quando a skin é Liquid Glass ou Acrílico.</summary>
+    private void ApplyTheme()
+    {
+        ThemeService.Apply(App.Settings);
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (App.Settings.ThemeSkin is "glass" or "acrylic")
+            AcrylicHelper.EnableAcrylic(hwnd);
     }
 
     private void ApplyTheme(string theme)
     {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (theme == "glass" || theme == "acrylic")
-        {
-            IslandBorder.Background = new System.Windows.Media.SolidColorBrush(
-                System.Windows.Media.Color.FromArgb(0xB3, 0x1A, 0x1A, 0x1E));
-            AcrylicHelper.EnableAcrylic(hwnd);
-        }
-        else
-        {
-            IslandBorder.Background = (System.Windows.Media.Brush)FindResource("IslandBackground");
-        }
+        // Compat: o nome antigo do tema vira skin (dark|glass|acrylic).
+        App.Settings.ThemeSkin = theme is "glass" or "acrylic" or "notch" or "neon" ? theme : "dark";
+        ApplyTheme();
     }
 
     private void ThemeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (ThemeBox.SelectedItem is not ComboBoxItem item) return;
-        var theme = item.Tag as string ?? "dark";
-        App.Settings.Theme = theme;
+        var skin = item.Tag as string ?? "dark";
+        App.Settings.ThemeSkin = skin;
+        App.Settings.Theme = skin is "dark" or "glass" or "acrylic" ? skin : "dark";
         App.Settings.Save();
-        ApplyTheme(theme);
+        ApplyTheme();
+    }
+
+    private void ThemeSetting_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingUi) return;
+        App.Settings.AutoWallpaperColor = AutoWallpaperBox.IsChecked == true;
+        App.Settings.Save();
+        ApplyTheme();
+        ThemeStatus.Text = App.Settings.AutoWallpaperColor
+            ? "Cor automática do wallpaper ligada."
+            : "Cor automática desligada — escolha uma cor fixa abaixo.";
+    }
+
+    private void BuildFixedColorButtons()
+    {
+        FixedColorsPanel.Children.Clear();
+        foreach (var hex in ThemeService.FixedPalette)
+        {
+            var brush = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex)!);
+            var btn = new Button
+            {
+                Width = 28, Height = 28, Margin = new Thickness(2),
+                Background = brush, BorderBrush = brush, Tag = hex,
+                ToolTip = "Usar esta cor fixa: " + hex,
+            };
+            btn.Click += (_, _) =>
+            {
+                App.Settings.FixedAccentColor = hex;
+                App.Settings.AutoWallpaperColor = false;
+                AutoWallpaperBox.IsChecked = false;
+                App.Settings.Save();
+                ApplyTheme();
+                ThemeStatus.Text = "Cor fixa aplicada: " + hex + " (automático desligado).";
+            };
+            FixedColorsPanel.Children.Add(btn);
+        }
+    }
+
+    private void StartWithWindows_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingUi) return;
+        var on = StartWithWindowsBox.IsChecked == true;
+        App.Settings.StartWithWindows = on;
+        App.Settings.Save();
+        if (!StartupService.SetEnabled(on))
+            HotkeyStatus.Text = "Não foi possível " + (on ? "ativar" : "desativar") + " o início com o Windows (registro).";
     }
 
     private void IslandMode_Changed(object sender, RoutedEventArgs e)
@@ -440,8 +629,11 @@ public partial class MainWindow : Window
         App.Settings.NotchDocked = NotchDockedBox.IsChecked == true;
         App.Settings.HideOnFullscreen = HideFullscreenBox.IsChecked == true;
         App.Settings.ShowGameStrip = GameStripBox.IsChecked == true;
+        App.Settings.ShowOnAllMonitors = AllMonitorsBox.IsChecked == true;
         App.Settings.Save();
         CenterTop();
+        if (!_loadingUi && AllMonitorsBox.IsChecked == true)
+            HotkeyStatus.Text = "Mostrar em todos os monitores: vale a partir da próxima abertura do app.";
     }
 
     private void SharingSetting_Changed(object sender, RoutedEventArgs e)
@@ -518,5 +710,390 @@ public partial class MainWindow : Window
         var (ok, file, error) = await _recording.StartAsync();
         if (ok) { RecordButton.Content = "■ Parar gravação"; CaptureStatus.Text = "Gravando…"; }
         else CaptureStatus.Text = "Gravação indisponível: " + error;
+    }
+
+    // ============================== v2 ==============================
+
+    // ---------- Notas ----------
+
+    private void RefreshNotes()
+    {
+        NotesList.Items.Clear();
+        foreach (var n in App.Notes.Items)
+            NotesList.Items.Add($"{n.Title} — {n.Updated:dd/MM HH:mm}");
+    }
+
+    private void SaveNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(NoteTitleBox.Text) && string.IsNullOrWhiteSpace(NoteBodyBox.Text)) return;
+        var note = App.Notes.AddOrUpdate(_selectedNoteId,
+            string.IsNullOrWhiteSpace(NoteTitleBox.Text) ? "Sem título" : NoteTitleBox.Text,
+            NoteBodyBox.Text);
+        _selectedNoteId = note.Id;
+        RefreshNotes();
+    }
+
+    private void NewNote_Click(object sender, RoutedEventArgs e)
+    {
+        _selectedNoteId = null;
+        NoteTitleBox.Text = "";
+        NoteBodyBox.Text = "";
+        NotesList.SelectedIndex = -1;
+    }
+
+    private void DeleteNote_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedNoteId is null) return;
+        App.Notes.Remove(_selectedNoteId.Value);
+        NewNote_Click(sender, e);
+        RefreshNotes();
+    }
+
+    private void NotesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (NotesList.SelectedIndex < 0) return;
+        var note = App.Notes.Items[NotesList.SelectedIndex];
+        _selectedNoteId = note.Id;
+        NoteTitleBox.Text = note.Title;
+        NoteBodyBox.Text = note.Body;
+    }
+
+    // ---------- Tarefas ----------
+
+    private void RefreshTasks()
+    {
+        TasksPanel.Children.Clear();
+        foreach (var t in App.Tasks.Items)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
+            var check = new CheckBox { IsChecked = t.Done, Tag = t.Id, VerticalAlignment = VerticalAlignment.Center };
+            check.Checked += (_, _) => App.Tasks.Toggle((Guid)((CheckBox)_).Tag);
+            check.Unchecked += (_, _) => App.Tasks.Toggle((Guid)((CheckBox)_).Tag);
+            var label = new TextBlock
+            {
+                Text = t.Text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0),
+                TextDecorations = t.Done ? TextDecorations.Strikethrough : null,
+                Foreground = (System.Windows.Media.Brush)FindResource("IslandForeground"),
+            };
+            var del = new Button { Content = "✕", Width = 26, Margin = new Thickness(8, 0, 0, 0), Tag = t.Id };
+            del.Click += (_, _) => { App.Tasks.Remove((Guid)((Button)_).Tag); RefreshTasks(); };
+            row.Children.Add(check);
+            row.Children.Add(label);
+            row.Children.Add(del);
+            TasksPanel.Children.Add(row);
+        }
+    }
+
+    private void AddTask_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Tasks.Add(TaskTextBox.Text) is null) return;
+        TaskTextBox.Text = "";
+        RefreshTasks();
+    }
+
+    // ---------- Pomodoro ----------
+
+    private void PomodoroTick()
+    {
+        if (!_pomodoro.Running) return;
+        _pomodoro.Tick();
+        UpdatePomodoroUi();
+        UpdatePillSubtitle();
+    }
+
+    private void UpdatePomodoroUi()
+    {
+        PomodoroTime.Text = _pomodoro.Remaining.ToString(@"mm\:ss");
+        PomodoroState.Text = (_pomodoro.IsBreak ? "Pausa" : "Foco") + " — " + _pomodoro.ModeLabel;
+        PomodoroStartButton.Content = _pomodoro.Running ? "Pausa" : "Start";
+    }
+
+    private void PomodoroStart_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pomodoro.Running) _pomodoro.Pause(); else _pomodoro.Start();
+        UpdatePomodoroUi();
+        UpdatePillSubtitle();
+    }
+
+    private void PomodoroReset_Click(object sender, RoutedEventArgs e)
+    {
+        _pomodoro.Reset();
+        UpdatePomodoroUi();
+        UpdatePillSubtitle();
+    }
+
+    private void PomodoroMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (PomodoroModeBox.SelectedItem is not ComboBoxItem item) return;
+        _pomodoro.SetMode(item.Tag as string ?? "25/5");
+        UpdatePomodoroUi();
+    }
+
+    // ---------- Clima (Open-Meteo, sem chave) ----------
+
+    private async void RefreshWeather_Click(object sender, RoutedEventArgs e) => await RefreshWeatherAsync();
+
+    private async Task RefreshWeatherAsync()
+    {
+        var lat = App.Settings.WeatherLatitude;
+        var lon = App.Settings.WeatherLongitude;
+        if (double.TryParse(WeatherLatBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var la)) lat = la;
+        if (double.TryParse(WeatherLonBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var lo)) lon = lo;
+        App.Settings.WeatherLatitude = lat;
+        App.Settings.WeatherLongitude = lon;
+        App.Settings.Save();
+        try
+        {
+            var url = "https://api.open-meteo.com/v1/forecast?latitude="
+                + lat.ToString(CultureInfo.InvariantCulture) + "&longitude="
+                + lon.ToString(CultureInfo.InvariantCulture)
+                + "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m";
+            var json = await _http.GetStringAsync(url);
+            var w = WeatherParser.ParseOpenMeteoJson(json);
+            if (w is null) { WeatherCondition.Text = "sem conexão"; return; }
+            WeatherTemp.Text = $"{w.TemperatureC:F1}°C";
+            WeatherCondition.Text = w.Condition;
+            WeatherDetails.Text = double.IsNaN(w.Humidity)
+                ? $"Vento {w.WindKmh:F0} km/h"
+                : $"Umidade {w.Humidity:F0}% · Vento {w.WindKmh:F0} km/h";
+        }
+        catch
+        {
+            // Sem internet: honesto, sem inventar dado.
+            WeatherCondition.Text = "sem conexão";
+            WeatherDetails.Text = "Verifique a internet e toque em Atualizar.";
+        }
+    }
+
+    // ---------- Agentes (leitura LOCAL de JSONL; nunca credenciais, nunca nuvem) ----------
+
+    private static string ClaudeHome =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
+    private static string CodexHome =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex", "sessions");
+
+    private void RefreshAgents_Click(object sender, RoutedEventArgs e) => RefreshAgents();
+
+    private void RefreshAgents()
+    {
+        AgentsList.Items.Clear();
+        var found = false;
+        var now = DateTimeOffset.Now;
+        foreach (var (agent, home) in new[] { ("Claude Code", ClaudeHome), ("Codex", CodexHome) })
+        {
+            if (!Directory.Exists(home)) continue;
+            IEnumerable<string> files;
+            try { files = Directory.EnumerateFiles(home, "*.jsonl", SearchOption.AllDirectories); }
+            catch { continue; }
+            foreach (var file in files
+                .Select(f => new FileInfo(f))
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .Take(3)
+                .Select(f => f.FullName))
+            {
+                found = true;
+                try
+                {
+                    var text = ReadTail(file, 256 * 1024);
+                    var session = AgentSessionParser.ParseJsonl(agent, file, text, now,
+                        new FileInfo(file).LastWriteTimeUtc);
+                    if (session is null) continue;
+                    var last = session.LastMessage.Replace('\n', ' ');
+                    if (last.Length > 90) last = last[..90] + "…";
+                    AgentsList.Items.Add(
+                        $"{agent} · {session.LastActivity:dd/MM HH:mm} · {(session.IsActive ? "ativo" : "recente")} — {last}");
+                    if (!session.IsActive
+                        && now - session.LastActivity < TimeSpan.FromMinutes(30)
+                        && (_lastAgentNote is null || session.LastActivity > _lastAgentNoteAt))
+                    {
+                        _lastAgentNote = $"Agente {agent} terminou às {session.LastActivity:HH:mm}";
+                        _lastAgentNoteAt = session.LastActivity;
+                    }
+                }
+                catch { /* sessão ilegível: pula */ }
+            }
+        }
+        if (!found || AgentsList.Items.Count == 0)
+            AgentsList.Items.Add("nenhum agente encontrado");
+        UpdatePillSubtitle();
+    }
+
+    private static string ReadTail(string path, int maxBytes)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (fs.Length <= maxBytes)
+        {
+            using var sr = new StreamReader(fs);
+            return sr.ReadToEnd();
+        }
+        fs.Seek(-maxBytes, SeekOrigin.End);
+        using var tail = new StreamReader(fs);
+        var text = tail.ReadToEnd();
+        var firstNewline = text.IndexOf('\n');
+        return firstNewline >= 0 ? text[(firstNewline + 1)..] : text;
+    }
+
+    private void OpenClaudeFolder_Click(object sender, RoutedEventArgs e) => OpenFolder(ClaudeHome);
+    private void OpenCodexFolder_Click(object sender, RoutedEventArgs e) => OpenFolder(CodexHome);
+
+    private void OpenFolder(string path)
+    {
+        try
+        {
+            if (!Directory.Exists(path))
+            {
+                AgentsList.Items.Clear();
+                AgentsList.Items.Add("nenhum agente encontrado");
+                return;
+            }
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = path, UseShellExecute = true,
+            });
+        }
+        catch { }
+    }
+
+    // ---------- Letra (LRCLIB, sem chave, em background) ----------
+
+    private async Task FetchLyricsAsync()
+    {
+        var artist = _media.Artist ?? "";
+        var title = _media.Title ?? "";
+        if (string.IsNullOrWhiteSpace(title) || title == "Nada tocando") return;
+        var key = artist + "\n" + title;
+        if (key == _lyricsFor) return;
+        _lyricsFor = key;
+        if (_lyricsCache.TryGetValue(key, out var cached))
+        {
+            _lyricsLines = cached.Synced;
+            UpdateLyricsDisplay();
+            return;
+        }
+        try
+        {
+            var url = "https://lrclib.net/api/get?artist_name=" + Uri.EscapeDataString(artist)
+                + "&track_name=" + Uri.EscapeDataString(title);
+            var json = await _http.GetStringAsync(url);
+            var parsed = LrcLyrics.ParseLrclibJson(json);
+            _lyricsCache[key] = parsed;
+            if (_lyricsFor != key) return; // outra música começou no meio
+            _lyricsLines = parsed.Synced;
+            UpdateLyricsDisplay();
+        }
+        catch
+        {
+            _lyricsLines = Array.Empty<LrcLyrics.LyricLine>();
+            if (_lyricsFor == key) LyricsText.Text = "letra não encontrada.";
+        }
+    }
+
+    private void UpdateLyricsDisplay()
+    {
+        if (_lyricsLines.Count == 0)
+        {
+            if (_lyricsCache.TryGetValue(_lyricsFor, out var cached) && !string.IsNullOrWhiteSpace(cached.Plain))
+                LyricsText.Text = cached.Plain;
+            else if (!string.IsNullOrWhiteSpace(_media.Title) && _media.Title != "Nada tocando")
+                LyricsText.Text = "letra não encontrada.";
+            return;
+        }
+        var current = LrcLyrics.LineAt(_lyricsLines, _media.Position);
+        LyricsText.Text = string.Join("\n", _lyricsLines.Select(l =>
+            l == current ? "▶ " + l.Text : l.Text));
+    }
+
+    // ---------- Mixer por app ----------
+
+    private void RefreshMixer()
+    {
+        IReadOnlyList<CoreAudio.AudioSessionInfo> sessions;
+        try { sessions = CoreAudio.GetAudioSessions(); }
+        catch { sessions = Array.Empty<CoreAudio.AudioSessionInfo>(); }
+        if (sessions.Count == 0)
+        {
+            MixerStatus.Text = "nenhum app tocando";
+            if (_mixerSignature != "")
+            {
+                MixerPanel.Children.Clear();
+                _mixerSignature = "";
+            }
+            return;
+        }
+        MixerStatus.Text = $"{sessions.Count} app(s) com áudio";
+        var signature = string.Join("|", sessions.Select(s => s.InstanceId));
+        if (signature == _mixerSignature) return; // mesmas sessões: não reconstrói
+        _mixerSignature = signature;
+        MixerPanel.Children.Clear();
+        foreach (var s in sessions)
+        {
+            var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            var name = new TextBlock
+            {
+                Text = s.Name, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (System.Windows.Media.Brush)FindResource("IslandForeground"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            var slider = new Slider
+            {
+                Minimum = 0, Maximum = 100, Value = s.Volume * 100,
+                VerticalAlignment = VerticalAlignment.Center, Tag = s.InstanceId,
+            };
+            slider.ValueChanged += (_, e) =>
+            {
+                if (((Slider)_).Tag is string id)
+                    CoreAudio.SetSessionVolume(id, (float)(e.NewValue / 100));
+            };
+            var peak = new TextBlock
+            {
+                Text = PeakBars(s.Peak), VerticalAlignment = VerticalAlignment.Center,
+                Foreground = (System.Windows.Media.Brush)FindResource("IslandAccentGreen"),
+                FontFamily = new System.Windows.Media.FontFamily("Consolas"),
+            };
+            Grid.SetColumn(name, 0);
+            Grid.SetColumn(slider, 1);
+            Grid.SetColumn(peak, 2);
+            row.Children.Add(name);
+            row.Children.Add(slider);
+            row.Children.Add(peak);
+            MixerPanel.Children.Add(row);
+        }
+    }
+
+    private static string PeakBars(float peak) => peak switch
+    {
+        <= 0.01f => "·",
+        <= 0.25f => "▁",
+        <= 0.5f => "▃",
+        <= 0.75f => "▅",
+        _ => "█",
+    };
+
+    // ---------- Controles rápidos / WhatsApp (honestos) ----------
+
+    private static void OpenSettingsPage(string uri)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = uri, UseShellExecute = true,
+            });
+        }
+        catch { }
+    }
+
+    private void OpenWifiSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsPage("ms-settings:network-wifi");
+    private void OpenBluetoothSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsPage("ms-settings:bluetooth");
+    private void OpenAirplaneSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsPage("ms-settings:network-airplanemode");
+    private void OpenBatterySettings_Click(object sender, RoutedEventArgs e) => OpenSettingsPage("ms-settings:batterysaver");
+
+    private void OpenWhatsAppWeb_Click(object sender, RoutedEventArgs e)
+    {
+        // Só abre o WhatsApp Web no navegador. Sem cliente não oficial, sem ler mensagens.
+        OpenSettingsPage("https://web.whatsapp.com");
     }
 }

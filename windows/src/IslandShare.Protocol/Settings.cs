@@ -16,7 +16,17 @@ public sealed class AppSettings
     public bool HideOnFullscreen { get; set; } = true; // true = some; false = tira fina
     public bool ShowGameStrip { get; set; } = true;
     public bool MirrorNotifications { get; set; } = true;
-    public bool StartWithWindows { get; set; } = true;
+    public bool StartWithWindows { get; set; } = false; // v2: padrão DESLIGADO
+    // v2 — temas: skin (dark|glass|acrylic|notch|neon), cor automática do
+    // wallpaper (padrão LIGADO) ou cor fixa (#AARRGGBB). settings.json antigo
+    // (sem esses campos) carrega os padrões acima.
+    public string ThemeSkin { get; set; } = "dark";
+    public bool AutoWallpaperColor { get; set; } = true;
+    public string FixedAccentColor { get; set; } = "#FF0A84FF";
+    public bool ShowOnAllMonitors { get; set; } = true; // 1 pílula por monitor
+    public double WeatherLatitude { get; set; } = 42.707; // Lawrence, MA
+    public double WeatherLongitude { get; set; } = -71.163;
+    public string WeatherCity { get; set; } = "Lawrence, MA";
 
     public static string DefaultReceiveFolder() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),

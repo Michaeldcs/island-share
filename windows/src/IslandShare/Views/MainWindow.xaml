@@ -6,9 +6,9 @@
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
         AllowDrop="True" MouseEnter="Window_MouseEnter" MouseLeave="Window_MouseLeave"
         MouseWheel="Window_MouseWheel" Drop="Window_Drop" DragEnter="Window_DragEnter">
-  <Border x:Name="IslandBorder" Background="{StaticResource IslandBackground}"
-          BorderBrush="{StaticResource IslandBorder}" BorderThickness="1"
-          CornerRadius="32" Padding="10,6">
+  <Border x:Name="IslandBorder" Background="{DynamicResource IslandBackground}"
+          BorderBrush="{DynamicResource IslandBorder}" BorderThickness="1"
+          CornerRadius="{DynamicResource IslandCornerRadius}" Padding="10,6">
     <Grid>
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
@@ -23,18 +23,18 @@
           <ColumnDefinition Width="Auto" />
           <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
-        <Ellipse Width="14" Height="14" Fill="{StaticResource IslandAccentGreen}"
+        <Ellipse Width="14" Height="14" Fill="{DynamicResource IslandAccentGreen}"
                  VerticalAlignment="Center" Margin="4,0,8,0" />
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-          <TextBlock x:Name="PillTitle" Text="Island Share" FontWeight="SemiBold" FontSize="13"
-                     Foreground="{StaticResource IslandForeground}" TextTrimming="CharacterEllipsis" />
+          <TextBlock x:Name="PillTitle" Text="Island Share v2" FontWeight="SemiBold" FontSize="13"
+                     Foreground="{DynamicResource IslandForeground}" TextTrimming="CharacterEllipsis" />
           <TextBlock x:Name="PillSubtitle" Text="Acer Nitro · pronto para receber" FontSize="11"
-                     Foreground="{StaticResource IslandMuted}" TextTrimming="CharacterEllipsis" />
+                     Foreground="{DynamicResource IslandMuted}" TextTrimming="CharacterEllipsis" />
         </StackPanel>
         <TextBlock x:Name="CallTimer" Grid.Column="2" Text="" FontSize="12" Foreground="#FFFF9F0A"
                    VerticalAlignment="Center" Margin="8,0" Visibility="Collapsed" />
         <Button Grid.Column="3" Content="⚙" Width="30" Height="30" FontSize="14"
-                Style="{StaticResource IslandButton}" Click="SettingsButton_Click"
+                Style="{DynamicResource IslandButton}" Click="SettingsButton_Click"
                 ToolTip="Abrir configurações" />
         <!-- Barra de progresso da transferência -->
         <ProgressBar x:Name="TransferBar" Grid.Column="1" Height="4" VerticalAlignment="Bottom"
@@ -44,43 +44,130 @@
       <!-- Cartão expandido -->
       <TabControl x:Name="MainTabs" Grid.Row="1" Visibility="Collapsed" Margin="0,8,0,0" Height="400">
         <TabItem Header="Tocando agora">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="6">
             <Grid>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="96" />
                 <ColumnDefinition Width="*" />
               </Grid.ColumnDefinitions>
-              <Border Width="88" Height="88" CornerRadius="12" Background="{StaticResource IslandCard}">
+              <Border Width="88" Height="88" CornerRadius="12" Background="{DynamicResource IslandCard}">
                 <Image x:Name="CoverImage" Stretch="UniformToFill" />
               </Border>
               <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                 <TextBlock x:Name="MediaTitle" Text="Nada tocando" FontWeight="SemiBold" FontSize="14"
-                           TextWrapping="Wrap" Foreground="{StaticResource IslandForeground}" />
+                           TextWrapping="Wrap" Foreground="{DynamicResource IslandForeground}" />
                 <TextBlock x:Name="MediaArtist" Text="" FontSize="12"
-                           Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" />
+                           Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap" />
                 <TextBlock x:Name="MediaPosition" Text="" FontSize="11"
-                           Foreground="{StaticResource IslandMuted}" Margin="0,6,0,0" />
+                           Foreground="{DynamicResource IslandMuted}" Margin="0,6,0,0" />
               </StackPanel>
             </Grid>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
-              <Button Content="⏮" Width="48" Style="{StaticResource IslandButton}" Click="Prev_Click" />
-              <Button x:Name="PlayPauseButton" Content="▶" Width="56" Style="{StaticResource IslandAccentButton}" Click="PlayPause_Click" />
-              <Button Content="⏭" Width="48" Style="{StaticResource IslandButton}" Click="Next_Click" />
+              <Button Content="⏮" Width="48" Style="{DynamicResource IslandButton}" Click="Prev_Click" />
+              <Button x:Name="PlayPauseButton" Content="▶" Width="56" Style="{DynamicResource IslandAccentButton}" Click="PlayPause_Click" />
+              <Button Content="⏭" Width="48" Style="{DynamicResource IslandButton}" Click="Next_Click" />
             </StackPanel>
-            <TextBlock Text="Fonte: sessão de mídia do Windows (SMTC). Sem letra no v1."
-                       FontSize="11" Foreground="{StaticResource IslandMuted}" Margin="0,12,0,0" TextWrapping="Wrap" />
+            <TextBlock Text="Letra (LRCLIB, grátis) — sincronizada com a música. Sem letra = 'letra não encontrada'."
+                       FontSize="11" Foreground="{DynamicResource IslandMuted}" Margin="0,12,0,0" TextWrapping="Wrap" />
+            <ScrollViewer Height="90" Margin="0,4,0,0" VerticalScrollBarVisibility="Auto">
+              <TextBlock x:Name="LyricsText" Text="Letra não encontrada." FontSize="12"
+                         Foreground="{DynamicResource IslandForeground}" TextWrapping="Wrap" />
+            </ScrollViewer>
+            <Separator Margin="0,10" />
+            <TextBlock Text="Mixer — volume por app" FontWeight="SemiBold" FontSize="12"
+                       Foreground="{DynamicResource IslandForeground}" />
+            <TextBlock x:Name="MixerStatus" Text="nenhum app tocando" FontSize="11"
+                       Foreground="{DynamicResource IslandMuted}" Margin="0,2,0,0" />
+            <StackPanel x:Name="MixerPanel" Margin="0,4,0,0" />
+          </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+
+        <TabItem Header="Notas">
+          <StackPanel Margin="6">
+            <TextBlock Text="Notas locais — ficam no PC, em notas.json." FontSize="11"
+                       Foreground="{DynamicResource IslandMuted}" />
+            <TextBox x:Name="NoteTitleBox" Margin="0,8,0,0" />
+            <TextBox x:Name="NoteBodyBox" Height="120" Margin="0,6,0,0" AcceptsReturn="True"
+                     TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+              <Button Content="Salvar" Style="{StaticResource IslandAccentButton}" Click="SaveNote_Click" />
+              <Button Content="Nova" Style="{StaticResource IslandButton}" Click="NewNote_Click" />
+              <Button Content="Apagar" Style="{StaticResource IslandButton}" Click="DeleteNote_Click" />
+            </StackPanel>
+            <ListBox x:Name="NotesList" Height="130" Margin="0,8,0,0"
+                     SelectionChanged="NotesList_SelectionChanged" />
+          </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Tarefas">
+          <StackPanel Margin="6">
+            <TextBlock Text="Tarefas locais — ficam no PC, em tasks.json." FontSize="11"
+                       Foreground="{DynamicResource IslandMuted}" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+              <TextBox x:Name="TaskTextBox" Width="300" />
+              <Button Content="+" Width="34" Style="{StaticResource IslandAccentButton}" Click="AddTask_Click" />
+            </StackPanel>
+            <ScrollViewer Height="300" Margin="0,8,0,0" VerticalScrollBarVisibility="Auto">
+              <StackPanel x:Name="TasksPanel" />
+            </ScrollViewer>
+          </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Pomodoro">
+          <StackPanel Margin="6" HorizontalAlignment="Center">
+            <TextBlock Text="Pomodoro" FontWeight="SemiBold" FontSize="16" HorizontalAlignment="Center"
+                       Foreground="{DynamicResource IslandForeground}" />
+            <TextBlock x:Name="PomodoroTime" Text="25:00" FontSize="40" FontWeight="SemiBold"
+                       HorizontalAlignment="Center" Foreground="{DynamicResource IslandForeground}" />
+            <TextBlock x:Name="PomodoroState" Text="Foco — 25/5" FontSize="12" HorizontalAlignment="Center"
+                       Foreground="{DynamicResource IslandMuted}" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+              <Button x:Name="PomodoroStartButton" Content="Start" Width="70" Style="{StaticResource IslandAccentButton}" Click="PomodoroStart_Click" />
+              <Button Content="Reset" Width="70" Style="{StaticResource IslandButton}" Click="PomodoroReset_Click" />
+            </StackPanel>
+            <ComboBox x:Name="PomodoroModeBox" Width="120" Margin="0,12,0,0" SelectionChanged="PomodoroMode_Changed">
+              <ComboBoxItem Content="25 min / 5 min" Tag="25/5" IsSelected="True" />
+              <ComboBoxItem Content="50 min / 10 min" Tag="50/10" />
+            </ComboBox>
+            <TextBlock Text="O tempo restante aparece na pílula; ao terminar, toca um aviso."
+                       FontSize="11" Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap"
+                       Margin="0,12,0,0" TextAlignment="Center" />
+          </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Clima">
+          <StackPanel Margin="6">
+            <TextBlock Text="Clima — Open-Meteo, grátis e sem chave." FontSize="11"
+                       Foreground="{DynamicResource IslandMuted}" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+              <TextBox x:Name="WeatherLatBox" Width="80" />
+              <TextBox x:Name="WeatherLonBox" Width="80" Margin="6,0" />
+              <Button Content="Atualizar" Style="{StaticResource IslandAccentButton}" Click="RefreshWeather_Click" />
+            </StackPanel>
+            <TextBlock Text="Latitude e longitude — padrão: Lawrence, MA (42.707, -71.163)."
+                       FontSize="11" Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap" Margin="0,4,0,0" />
+            <TextBlock x:Name="WeatherCity" Text="Lawrence, MA" FontWeight="SemiBold" FontSize="16"
+                       Foreground="{DynamicResource IslandForeground}" Margin="0,12,0,0" />
+            <TextBlock x:Name="WeatherTemp" Text="—" FontSize="32" FontWeight="SemiBold"
+                       Foreground="{DynamicResource IslandForeground}" />
+            <TextBlock x:Name="WeatherCondition" Text="Toque em Atualizar." FontSize="13"
+                       Foreground="{DynamicResource IslandForeground}" />
+            <TextBlock x:Name="WeatherDetails" Text="" FontSize="12"
+                       Foreground="{DynamicResource IslandMuted}" Margin="0,4,0,0" />
           </StackPanel>
         </TabItem>
 
         <TabItem Header="Prateleira">
           <StackPanel Margin="6">
             <TextBlock Text="Arraste arquivos para a ilha para estacionar aqui. Arraste de volta para qualquer app ou pasta."
-                       FontSize="11" Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" />
+                       FontSize="11" Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap" />
             <ListBox x:Name="ShelfList" Height="220" Margin="0,8,0,0"
                      PreviewMouseMove="ShelfList_PreviewMouseMove" />
             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-              <Button Content="Enviar para o celular" Style="{StaticResource IslandAccentButton}" Click="SendShelf_Click" />
-              <Button Content="Limpar" Style="{StaticResource IslandButton}" Click="ClearShelf_Click" />
+              <Button Content="Enviar para o celular" Style="{DynamicResource IslandAccentButton}" Click="SendShelf_Click" />
+              <Button Content="Limpar" Style="{DynamicResource IslandButton}" Click="ClearShelf_Click" />
             </StackPanel>
           </StackPanel>
         </TabItem>
@@ -88,7 +175,7 @@
         <TabItem Header="Área de transferência">
           <StackPanel Margin="6">
             <TextBlock Text="Histórico local — nada sai do PC. Clique para restaurar."
-                       FontSize="11" Foreground="{StaticResource IslandMuted}" />
+                       FontSize="11" Foreground="{DynamicResource IslandMuted}" />
             <ListBox x:Name="ClipboardList" Height="280" Margin="0,8,0,0"
                      SelectionChanged="ClipboardList_SelectionChanged" />
           </StackPanel>
@@ -100,10 +187,10 @@
                        Text="Rede precisa estar como Privada; porta 53317 liberada no firewall." />
             <ListBox x:Name="DevicesList" Height="200" Margin="0,8,0,0" />
             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-              <Button Content="Atualizar" Style="{StaticResource IslandButton}" Click="RefreshDevices_Click" />
-              <Button Content="Enviar prateleira p/ selecionado" Style="{StaticResource IslandAccentButton}" Click="SendToSelected_Click" />
+              <Button Content="Atualizar" Style="{DynamicResource IslandButton}" Click="RefreshDevices_Click" />
+              <Button Content="Enviar prateleira p/ selecionado" Style="{DynamicResource IslandAccentButton}" Click="SendToSelected_Click" />
             </StackPanel>
-            <TextBlock x:Name="SendStatus" FontSize="11" Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" />
+            <TextBlock x:Name="SendStatus" FontSize="11" Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap" />
           </StackPanel>
         </TabItem>
 
@@ -117,33 +204,71 @@
                 <ComboBoxItem Content="30 min" Tag="30" />
                 <ComboBoxItem Content="60 min" Tag="60" />
               </ComboBox>
-              <Button Content="+" Width="34" Style="{StaticResource IslandAccentButton}" Click="AddReminder_Click" />
+              <Button Content="+" Width="34" Style="{DynamicResource IslandAccentButton}" Click="AddReminder_Click" />
             </StackPanel>
             <ListBox x:Name="RemindersList" Height="260" Margin="0,8,0,0" />
+          </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Agentes">
+          <StackPanel Margin="6">
+            <TextBlock Text="Agentes de código no PC — só leitura local das sessões (Claude Code e Codex). Nada é enviado, nada é aprovado, credenciais nunca são lidas."
+                       FontSize="11" Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+              <Button Content="Atualizar" Style="{StaticResource IslandAccentButton}" Click="RefreshAgents_Click" />
+              <Button Content="Abrir pasta do Claude Code" Style="{StaticResource IslandButton}" Click="OpenClaudeFolder_Click" />
+              <Button Content="Abrir pasta do Codex" Style="{StaticResource IslandButton}" Click="OpenCodexFolder_Click" />
+            </StackPanel>
+            <ListBox x:Name="AgentsList" Height="280" Margin="0,8,0,0" />
           </StackPanel>
         </TabItem>
 
         <TabItem Header="Controles">
           <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="6">
             <StackPanel>
-              <TextBlock Text="Volume" FontWeight="SemiBold" Foreground="{StaticResource IslandForeground}" />
+              <TextBlock Text="Volume" FontWeight="SemiBold" Foreground="{DynamicResource IslandForeground}" />
               <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" Margin="0,4,0,8"
                       ValueChanged="VolumeSlider_ValueChanged" />
-              <TextBlock Text="Brilho" FontWeight="SemiBold" Foreground="{StaticResource IslandForeground}" />
+              <TextBlock Text="Brilho" FontWeight="SemiBold" Foreground="{DynamicResource IslandForeground}" />
               <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="100" Margin="0,4,0,8"
                       ValueChanged="BrightnessSlider_ValueChanged" />
               <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
-                <Button Content="Wi-Fi / Bluetooth" Style="{StaticResource IslandButton}" Click="Radios_Click" />
-                <Button Content="🌙 Modo noturno" Style="{StaticResource IslandButton}" Click="NightMode_Click" />
+                <Button Content="Wi-Fi / Bluetooth" Style="{DynamicResource IslandButton}" Click="Radios_Click" />
+                <Button Content="🌙 Modo noturno" Style="{DynamicResource IslandButton}" Click="NightMode_Click" />
               </StackPanel>
-              <TextBlock x:Name="RadiosStatus" FontSize="11" Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" />
+              <TextBlock Text="Controles rápidos (abrem as Configurações do Windows):" FontWeight="SemiBold"
+                         Foreground="{DynamicResource IslandForeground}" />
+              <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+                <Button Content="Wi-Fi" Style="{DynamicResource IslandButton}" Click="OpenWifiSettings_Click" />
+                <Button Content="Bluetooth" Style="{DynamicResource IslandButton}" Click="OpenBluetoothSettings_Click" />
+                <Button Content="Modo avião" Style="{DynamicResource IslandButton}" Click="OpenAirplaneSettings_Click" />
+                <Button Content="Economia de energia" Style="{DynamicResource IslandButton}" Click="OpenBatterySettings_Click" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                <Button Content="Abrir WhatsApp Web" Style="{DynamicResource IslandButton}" Click="OpenWhatsAppWeb_Click" />
+              </StackPanel>
+              <TextBlock x:Name="RadiosStatus" FontSize="11" Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap" />
               <Separator Margin="0,10" />
-              <TextBlock Text="Ilha" FontWeight="SemiBold" Foreground="{StaticResource IslandForeground}" />
+              <TextBlock Text="Ilha" FontWeight="SemiBold" Foreground="{DynamicResource IslandForeground}" />
               <ComboBox x:Name="ThemeBox" Margin="0,4,0,4" SelectionChanged="ThemeBox_SelectionChanged">
                 <ComboBoxItem Content="Escuro" Tag="dark" />
                 <ComboBoxItem Content="Liquid Glass" Tag="glass" />
                 <ComboBoxItem Content="Acrílico" Tag="acrylic" />
+                <ComboBoxItem Content="Notch" Tag="notch" />
+                <ComboBoxItem Content="Neon" Tag="neon" />
               </ComboBox>
+              <CheckBox x:Name="AutoWallpaperBox" Content="Cor automática do wallpaper (destaque segue o papel de parede)"
+                        Margin="0,4" Checked="ThemeSetting_Changed" Unchecked="ThemeSetting_Changed" />
+              <TextBlock Text="Cor fixa (desliga o automático ao clicar):" FontSize="11"
+                         Foreground="{DynamicResource IslandMuted}" Margin="0,6,0,2" />
+              <WrapPanel x:Name="FixedColorsPanel" Margin="0,0,0,4" />
+              <TextBlock x:Name="ThemeStatus" FontSize="11" Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap" />
+              <CheckBox x:Name="AllMonitorsBox" Content="Mostrar em todos os monitores (1 pílula por monitor)"
+                        Margin="0,4" Checked="IslandMode_Changed" Unchecked="IslandMode_Changed" />
+              <CheckBox x:Name="StartWithWindowsBox" Content="Iniciar com o Windows"
+                        Margin="0,4" Checked="StartWithWindows_Changed" Unchecked="StartWithWindows_Changed" />
+              <TextBlock x:Name="HotkeyStatus" FontSize="11" Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap"
+                         Text="Atalhos: Ctrl+Shift+1…6 abrem a ilha na aba (1=Tocando agora, 2=Prateleira, 3=Notas, 4=Tarefas, 5=Pomodoro, 6=Clima)." />
               <CheckBox x:Name="NotchDockedBox" Content="Modo notch (preso na borda)" Margin="0,4"
                         Checked="IslandMode_Changed" Unchecked="IslandMode_Changed" />
               <CheckBox x:Name="HideFullscreenBox" Content="Esconder em jogo/vídeo em tela cheia" Margin="0,4"
@@ -151,11 +276,11 @@
               <CheckBox x:Name="GameStripBox" Content="Mostrar faixa de FPS/CPU/GPU/RAM em jogos" Margin="0,4"
                         Checked="IslandMode_Changed" Unchecked="IslandMode_Changed" />
               <Separator Margin="0,10" />
-              <TextBlock Text="Compartilhamento" FontWeight="SemiBold" Foreground="{StaticResource IslandForeground}" />
+              <TextBlock Text="Compartilhamento" FontWeight="SemiBold" Foreground="{DynamicResource IslandForeground}" />
               <StackPanel Orientation="Horizontal" Margin="0,4">
                 <TextBlock Text="Nome do PC:" VerticalAlignment="Center" Width="90" />
                 <TextBox x:Name="DeviceNameBox" Width="180" />
-                <Button Content="Salvar" Style="{StaticResource IslandButton}" Click="SaveDeviceName_Click" />
+                <Button Content="Salvar" Style="{DynamicResource IslandButton}" Click="SaveDeviceName_Click" />
               </StackPanel>
               <StackPanel Orientation="Horizontal" Margin="0,4">
                 <TextBlock Text="Pasta de recebimento:" VerticalAlignment="Center" Width="130" />
@@ -165,13 +290,13 @@
                         Margin="0,4" Checked="SharingSetting_Changed" Unchecked="SharingSetting_Changed" />
               <CheckBox x:Name="AutoOpenBox" Content="Abrir a pasta ao receber (estilo Huawei Share)"
                         Margin="0,4" Checked="SharingSetting_Changed" Unchecked="SharingSetting_Changed" />
-              <TextBlock FontSize="11" Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" Margin="0,8,0,0"
+              <TextBlock FontSize="11" Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap" Margin="0,8,0,0"
                          Text="Atalho global: Ctrl+Alt+M silencia o microfone em todos os apps. Captura de tela e gravação: botões abaixo." />
               <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                <Button Content="📷 Captura de tela" Style="{StaticResource IslandButton}" Click="Screenshot_Click" />
-                <Button x:Name="RecordButton" Content="● Gravar tela" Style="{StaticResource IslandButton}" Click="Record_Click" />
+                <Button Content="📷 Captura de tela" Style="{DynamicResource IslandButton}" Click="Screenshot_Click" />
+                <Button x:Name="RecordButton" Content="● Gravar tela" Style="{DynamicResource IslandButton}" Click="Record_Click" />
               </StackPanel>
-              <TextBlock x:Name="CaptureStatus" FontSize="11" Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" Margin="0,6,0,0" />
+              <TextBlock x:Name="CaptureStatus" FontSize="11" Foreground="{DynamicResource IslandMuted}" TextWrapping="Wrap" Margin="0,6,0,0" />
             </StackPanel>
           </ScrollViewer>
         </TabItem>

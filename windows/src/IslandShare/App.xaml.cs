@@ -19,6 +19,8 @@ public partial class App : System.Windows.Application
     public static ClipboardService Clipboard { get; } = new();
     public static ShelfService Shelf { get; } = new();
     public static ReminderService Reminders { get; } = new();
+    public static NotesService Notes { get; } = new(); // v2
+    public static TaskService Tasks { get; } = new(); // v2
     public static string AppDataFolder { get; private set; } = "";
 
     private System.Threading.Mutex? _mutex;
@@ -57,8 +59,25 @@ public partial class App : System.Windows.Application
 
         Reminders.Load(Path.Combine(AppDataFolder, "reminders.json"));
         Clipboard.Load(Path.Combine(AppDataFolder, "clipboard.json"));
+        Notes.Load(Path.Combine(AppDataFolder, "notes.json")); // v2
+        Tasks.Load(Path.Combine(AppDataFolder, "tasks.json")); // v2
 
         base.OnStartup(e);
+
+        // v2: 1 pílula por monitor (a principal é a do StartupUri; as demais
+        // são janelas secundárias, sem atalhos globais nem listener de clipboard).
+        if (Settings.ShowOnAllMonitors)
+        {
+            try
+            {
+                foreach (var screen in System.Windows.Forms.Screen.AllScreens.Skip(1))
+                {
+                    var w = new Views.MainWindow(screen, isPrimary: false);
+                    w.Show();
+                }
+            }
+            catch { /* 1 monitor só: nada a fazer */ }
+        }
 
         // Servidor LocalSend embutido (sempre ligado enquanto a ilha estiver aberta).
         Server = new LocalSendServer(SelfInfo, Settings, DeviceCache, cert);
@@ -173,6 +192,8 @@ public partial class App : System.Windows.Application
         _ = Server?.StopAsync();
         Clipboard.Save(Path.Combine(AppDataFolder, "clipboard.json"));
         Reminders.Save(Path.Combine(AppDataFolder, "reminders.json"));
+        Notes.Save(Path.Combine(AppDataFolder, "notes.json")); // v2
+        Tasks.Save(Path.Combine(AppDataFolder, "tasks.json")); // v2
         base.OnExit(e);
     }
 }

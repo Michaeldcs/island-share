@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.islandshare.FileReceiverTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-07T03:05:21" hostname="runnervm5g69j" time="0.029">
+  <properties/>
+  <testcase name="guess mime by extension" classname="com.islandshare.FileReceiverTest" time="0.01"/>
+  <testcase name="sanitize strips directories and traversal" classname="com.islandshare.FileReceiverTest" time="0.001"/>
+  <testcase name="sha256 of known bytes" classname="com.islandshare.FileReceiverTest" time="0.016"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
