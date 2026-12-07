@@ -231,6 +231,16 @@ public partial class App : System.Windows.Application
         // v2.0.2: registra "started" na hora — se o app morrer antes dos
         // 4 s, o arquivo existe e o log diz onde parou (antes, não havia nada).
         WriteSmokeResult(false, "started");
+        // v2.0.2d: na sessão do runner, o Application.Run nem sempre mostra a
+        // janela principal sozinho (IsVisible ficava false e o Loaded nunca
+        // disparava). Mostra explicitamente — no PC real o Show() é no-op.
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (MainWindow is System.Windows.Window w && !w.IsVisible)
+            {
+                try { w.Show(); } catch (Exception ex) { WriteStartupError(ex); }
+            }
+        });
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(4));
