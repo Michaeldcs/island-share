@@ -240,8 +240,8 @@ public partial class App : System.Windows.Application
                 left = w.Left; top = w.Top; width = w.Width; height = w.Height; opacity = w.Opacity;
                 if (!w.IsLoaded) { ok = false; problems.Add("window not loaded"); }
                 if (!w.IsVisible) { ok = false; problems.Add("window not visible"); }
-                if (Math.Abs(width - model.PillWidth) > 1) { ok = false; problems.Add($"width={width}, expected {model.PillWidth} (model {model.Id})"); }
-                if (Math.Abs(height - model.PillHeight) > 1) { ok = false; problems.Add($"height={height}, expected {model.PillHeight} (fullscreen bug?)"); }
+                if (width is null || Math.Abs(width.Value - model.PillWidth) > 1) { ok = false; problems.Add($"width={width}, expected {model.PillWidth} (model {model.Id})"); }
+                if (height is null || Math.Abs(height.Value - model.PillHeight) > 1) { ok = false; problems.Add($"height={height}, expected {model.PillHeight} (fullscreen bug?)"); }
                 if (top < 0 || top > 20) { ok = false; problems.Add($"top={top}, expected 0..20"); }
                 if (left < -1 || left > SystemParameters.PrimaryScreenWidth - model.PillWidth + 1)
                 { ok = false; problems.Add($"left={left}, expected 0..{SystemParameters.PrimaryScreenWidth - model.PillWidth}"); }
