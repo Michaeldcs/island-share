@@ -26,17 +26,33 @@ jobs:
       - name: Smoke test (ilha aberta no Windows real)
         run: |
           $exe = "windows/src/IslandShare/bin/Release/net8.0-windows10.0.19041.0/win-x64/publish/IslandShare.exe"
+          # 1) modelo padrão (NotchNook)
           $out = "$env:RUNNER_TEMP\islandshare-smoke.json"
           $proc = Start-Process $exe -ArgumentList "--smoke-test","--smoke-out=$out" -PassThru
           if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw "smoke test timed out after 60s" }
-          Get-Content $out
+          if (Test-Path $out) { Get-Content $out } else { throw "smoke test wrote no result file (app died before reporting)" }
           if ($proc.ExitCode -ne 0) { throw "smoke test failed, exit code $($proc.ExitCode)" }
+          # 2) modelo Dynamic Island (pílula 360x48) — mesmo app, outro modelo
+          $out2 = "$env:RUNNER_TEMP\islandshare-smoke-di.json"
+          $proc2 = Start-Process $exe -ArgumentList "--smoke-test","--model=dynamic-island","--smoke-out=$out2" -PassThru
+          if (-not $proc2.WaitForExit(60000)) { $proc2.Kill(); throw "smoke test (Dynamic Island) timed out after 60s" }
+          if (Test-Path $out2) { Get-Content $out2 } else { throw "smoke test (Dynamic Island) wrote no result file" }
+          if ($proc2.ExitCode -ne 0) { throw "smoke test (Dynamic Island) failed, exit code $($proc2.ExitCode)" }
       - name: Upload smoke-test result
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: islandshare-smoke-test
-          path: ${{ runner.temp }}/islandshare-smoke.json
+          path: |
+            ${{ runner.temp }}/islandshare-smoke.json
+            ${{ runner.temp }}/islandshare-smoke-di.json
+          if-no-files-found: warn
+      - name: Upload startup-error log
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: islandshare-startup-error-log
+          path: ${{ env.APPDATA }}\IslandShare\startup-error.log
           if-no-files-found: warn
       - name: Zip exe
         run: Compress-Archive -Path windows/src/IslandShare/bin/Release/net8.0-windows10.0.19041.0/win-x64/publish/IslandShare.exe -DestinationPath IslandShare-win-x64.zip

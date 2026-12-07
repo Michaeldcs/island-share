@@ -21,6 +21,9 @@ public sealed class AppSettings
     // wallpaper (padrão LIGADO) ou cor fixa (#AARRGGBB). settings.json antigo
     // (sem esses campos) carrega os padrões acima.
     public string ThemeSkin { get; set; } = "dark";
+    // v2.0.2 — modelo da ilha: notchnook | dynamic-island | ios.
+    // O modelo muda visual e comportamento; as funções são as mesmas.
+    public string IslandModel { get; set; } = "notchnook";
     public bool AutoWallpaperColor { get; set; } = true;
     public string FixedAccentColor { get; set; } = "#FF0A84FF";
     public bool ShowOnAllMonitors { get; set; } = true; // 1 pílula por monitor

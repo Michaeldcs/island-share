@@ -28,6 +28,7 @@ public partial class App : System.Windows.Application
     private System.Windows.Forms.NotifyIcon? _tray;
     private bool _smokeTest;
     private string _smokeOut = "";
+    private string? _smokeModel;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -35,13 +36,19 @@ public partial class App : System.Windows.Application
         AppDomain.CurrentDomain.UnhandledException += (_, args) => WriteStartupError(args.ExceptionObject as Exception);
         DispatcherUnhandledException += (_, args) =>
         {
+            // v2.0.2: uma exceção num widget nunca mais pode matar a ilha em
+            // silêncio. Registra, avisa (sem travar o smoke-test com pop-up)
+            // e a ilha continua aberta.
             WriteStartupError(args.Exception);
             if (!_smokeTest)
-                System.Windows.MessageBox.Show("O Island Share fechou por um erro na inicialização:\n\n" + args.Exception.Message +
+            {
+                System.Windows.MessageBox.Show("Um recurso do Island Share falhou, mas a ilha continua aberta:\n\n" + args.Exception.Message +
                     "\n\nDetalhes em %AppData%\\IslandShare\\startup-error.log", "Island Share",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (MainWindow is Views.MainWindow w)
+                    w.Dispatcher.Invoke(() => w.PillSubtitle.Text = "Falha num recurso — a ilha continua aberta.");
+            }
             args.Handled = true;
-            Shutdown(1);
         };
 
         // Modo smoke-test (CI): abre a ilha de verdade no runner Windows e
@@ -49,6 +56,9 @@ public partial class App : System.Windows.Application
         _smokeTest = e.Args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase);
         _smokeOut = e.Args.FirstOrDefault(a => a.StartsWith("--smoke-out=", StringComparison.OrdinalIgnoreCase))?["--smoke-out=".Length..]
             ?? Path.Combine(Path.GetTempPath(), "islandshare-smoke.json");
+        // --model=<id> (só smoke-test): testa outro modelo sem tocar no
+        // settings.json do usuário.
+        _smokeModel = e.Args.FirstOrDefault(a => a.StartsWith("--model=", StringComparison.OrdinalIgnoreCase))?["--model=".Length..];
 
         // Uma única instância.
         _mutex = new System.Threading.Mutex(true, "IslandShare-v1", out var isNew);
@@ -67,6 +77,8 @@ public partial class App : System.Windows.Application
         Directory.CreateDirectory(AppDataFolder);
 
         Settings = AppSettings.Load();
+        if (_smokeModel is not null && IslandModels.Get(_smokeModel).Id == _smokeModel)
+            Settings.IslandModel = _smokeModel; // só em memória, não salva
         DeviceCache = new DeviceCache(Path.Combine(AppDataFolder, "devices.json"));
 
         // Certificado autoassinado persistido; fingerprint = SHA-256 dele (§2 do protocolo).
@@ -163,7 +175,7 @@ public partial class App : System.Windows.Application
     }
 
     /// <summary>Registra erro de inicialização num arquivo — nunca some em silêncio.</summary>
-    private void WriteStartupError(Exception? ex)
+    internal static void WriteStartupError(Exception? ex)
     {
         try
         {
@@ -184,7 +196,7 @@ public partial class App : System.Windows.Application
             var json = JsonSerializer.Serialize(new
             {
                 ok, detail, left, top, width, height, opacity, fullscreen,
-                version = "2.0.1",
+                version = "2.0.2",
                 screenWidth = SystemParameters.PrimaryScreenWidth,
                 screenHeight = SystemParameters.PrimaryScreenHeight,
             }, new JsonSerializerOptions { WriteIndented = true });
@@ -201,6 +213,9 @@ public partial class App : System.Windows.Application
     /// </summary>
     private async Task RunSmokeTestAsync()
     {
+        // v2.0.2: registra "started" na hora — se o app morrer antes dos
+        // 4 s, o arquivo existe e o log diz onde parou (antes, não havia nada).
+        WriteSmokeResult(false, "started");
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(4));
@@ -208,6 +223,7 @@ public partial class App : System.Windows.Application
             var problems = new List<string>();
             double left = double.NaN, top = double.NaN, width = double.NaN, height = double.NaN, opacity = double.NaN;
             var fullscreen = false;
+            var model = IslandModels.Get(Settings.IslandModel);
             await Dispatcher.InvokeAsync(() =>
             {
                 if (MainWindow is not Views.MainWindow w)
@@ -217,16 +233,16 @@ public partial class App : System.Windows.Application
                 left = w.Left; top = w.Top; width = w.Width; height = w.Height; opacity = w.Opacity;
                 if (!w.IsLoaded) { ok = false; problems.Add("window not loaded"); }
                 if (!w.IsVisible) { ok = false; problems.Add("window not visible"); }
-                if (Math.Abs(width - 440) > 1) { ok = false; problems.Add($"width={width}, expected 440"); }
-                if (height < 60) { ok = false; problems.Add($"height={height}, expected 64 (fullscreen bug?)"); }
+                if (Math.Abs(width - model.PillWidth) > 1) { ok = false; problems.Add($"width={width}, expected {model.PillWidth} (model {model.Id})"); }
+                if (Math.Abs(height - model.PillHeight) > 1) { ok = false; problems.Add($"height={height}, expected {model.PillHeight} (fullscreen bug?)"); }
                 if (top < 0 || top > 20) { ok = false; problems.Add($"top={top}, expected 0..20"); }
-                if (left < -1 || left > SystemParameters.PrimaryScreenWidth - 440 + 1)
-                { ok = false; problems.Add($"left={left}, expected 0..{SystemParameters.PrimaryScreenWidth - 440}"); }
+                if (left < -1 || left > SystemParameters.PrimaryScreenWidth - model.PillWidth + 1)
+                { ok = false; problems.Add($"left={left}, expected 0..{SystemParameters.PrimaryScreenWidth - model.PillWidth}"); }
                 if (opacity < 0.9) { ok = false; problems.Add($"opacity={opacity}, expected 1"); }
                 fullscreen = FullscreenDetector.IsForegroundFullscreen();
                 if (fullscreen) { ok = false; problems.Add("foreground wrongly detected as fullscreen on bare desktop"); }
             });
-            WriteSmokeResult(ok, problems.Count == 0 ? "island visible at top-center" : string.Join("; ", problems),
+            WriteSmokeResult(ok, problems.Count == 0 ? $"island visible at top-center (model {model.Id})" : string.Join("; ", problems),
                 left, top, width, height, opacity, fullscreen);
             Shutdown(ok ? 0 : 1);
         }

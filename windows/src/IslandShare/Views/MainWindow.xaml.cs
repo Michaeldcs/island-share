@@ -65,6 +65,10 @@ public partial class MainWindow : Window
     private readonly CallMonitorService _calls = new();
     private readonly RecordingService _recording = new();
     private readonly DispatcherTimer _collapseTimer = new() { Interval = TimeSpan.FromMilliseconds(900) };
+    private readonly DispatcherTimer _diPulseTimer = new() { Interval = TimeSpan.FromSeconds(3) }; // Dynamic Island: volta sozinha
+    private LiveActivityPill.Kind _lastDiKind = LiveActivityPill.Kind.None;
+    private string _transferFileName = "";
+    private double _transferProgress;
     private readonly DispatcherTimer _pollTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly DispatcherTimer _mediaTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private GameStripWindow? _gameStrip;
@@ -84,6 +88,7 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         Closed += (_, _) => Cleanup();
         _collapseTimer.Tick += (_, _) => { _collapseTimer.Stop(); Collapse(); };
+        _diPulseTimer.Tick += (_, _) => { _diPulseTimer.Stop(); if (!_expanded && CurrentModel.PulseOnActivity) AnimatePillWidth(CurrentModel.PillWidth); };
         _pollTimer.Tick += (_, _) => PollFullscreen();
         _mediaTimer.Tick += async (_, _) => { await _media.RefreshAsync(); UpdateLyricsDisplay(); };
         _pomodoroTimer.Tick += (_, _) => PomodoroTick();
@@ -112,9 +117,30 @@ public partial class MainWindow : Window
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // v2.0.2: cada passo de inicialização é guardado — um serviço que
+        // falha (áudio, brilho, clima, agentes...) não pode matar a ilha.
+        // No vídeo do Michael o app abria e "nada acontecia": sem essa guarda,
+        // uma exceção aqui desligava tudo em silêncio.
+        try { await OnLoadedCoreAsync(); }
+        catch (Exception ex)
+        {
+            App.WriteStartupError(ex);
+            PillSubtitle.Text = "Falha ao iniciar um recurso — a ilha continua aberta.";
+        }
+    }
+
+    /// <summary>Um passo de inicialização que falha é registrado e ignorado.</summary>
+    private void SafeInit(Action action, string step)
+    {
+        try { action(); }
+        catch (Exception ex) { App.WriteStartupError(new Exception("init step failed: " + step, ex)); }
+    }
+
+    private async Task OnLoadedCoreAsync()
+    {
         var hwnd = new WindowInteropHelper(this).Handle;
         var source = HwndSource.FromHwnd(hwnd);
-        source.AddHook(WndProc);
+        source?.AddHook(WndProc);
         if (_isPrimary)
         {
             // Atalhos globais só na janela principal (as demais brigariam pelo mesmo).
@@ -131,28 +157,32 @@ public partial class MainWindow : Window
         ApplyTheme();
         LoadSettingsIntoUi();
         BuildFixedColorButtons();
+        ApplyModel();
         CenterTop();
-        _perf.Initialize();
-        _fps.Start();
+        SafeInit(() => _perf.Initialize(), "perf");
+        SafeInit(() => _fps.Start(), "fps");
         _ = _media.InitializeAsync();
         _ = TryEnableNotificationMirroringAsync();
-        RefreshDevices();
-        RefreshShelf();
-        RefreshClipboard();
-        RefreshReminders();
-        RefreshNotes();
-        RefreshTasks();
-        RefreshAgents();
-        UpdatePomodoroUi();
+        SafeInit(RefreshDevices, "devices");
+        SafeInit(RefreshShelf, "shelf");
+        SafeInit(RefreshClipboard, "clipboard");
+        SafeInit(RefreshReminders, "reminders");
+        SafeInit(RefreshNotes, "notes");
+        SafeInit(RefreshTasks, "tasks");
+        SafeInit(RefreshAgents, "agents");
+        SafeInit(UpdatePomodoroUi, "pomodoro");
         _ = RefreshWeatherAsync();
         _pollTimer.Start();
         _mediaTimer.Start();
         _pomodoroTimer.Start();
         _mixerTimer.Start();
-        RefreshMixer();
-        UpdateVolumeSlider();
-        var brightness = QuickControlsService.GetBrightness();
-        if (brightness is not null) { _suppressVolumeSlider = true; BrightnessSlider.Value = brightness.Value; _suppressVolumeSlider = false; }
+        SafeInit(RefreshMixer, "mixer");
+        SafeInit(UpdateVolumeSlider, "volume");
+        SafeInit(() =>
+        {
+            var brightness = QuickControlsService.GetBrightness();
+            if (brightness is not null) { _suppressVolumeSlider = true; BrightnessSlider.Value = brightness.Value; _suppressVolumeSlider = false; }
+        }, "brightness");
         await Task.CompletedTask;
     }
 
@@ -236,13 +266,114 @@ public partial class MainWindow : Window
             bounds.Left, bounds.Top, bounds.Width, Width, App.Settings.NotchDocked, scale);
     }
 
+    // ---------- Modelo da ilha (v2.0.2) ----------
+
+    private IslandModel CurrentModel => IslandModels.Get(App.Settings.IslandModel);
+
+    /// <summary>
+    /// Aplica o modelo escolhido: tamanho da pílula, raio, layout compacto
+    /// (clássico ou Dynamic Island) e fundo. As funções são as mesmas.
+    /// </summary>
+    private void ApplyModel()
+    {
+        var model = CurrentModel;
+        Width = model.PillWidth;
+        if (!_expanded) Height = model.PillHeight;
+        var di = model.CompactLayout == "di-split";
+        ClassicPill.Visibility = di ? Visibility.Collapsed : Visibility.Visible;
+        DiPill.Visibility = di ? Visibility.Visible : Visibility.Collapsed;
+        IslandBorder.Padding = di ? new Thickness(8, 2, 8, 2) : new Thickness(10, 6, 10, 6);
+        PillGrid.Height = model.PillHeight - (di ? 4 : 12);
+        try { Resources["IslandCornerRadius"] = new CornerRadius(model.CornerRadius); } catch { }
+        if (di)
+        {
+            try { IslandBorder.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 0, 0)); } catch { }
+        }
+        else ApplyTheme(); // volta o fundo da skin escolhida
+        UpdateDiPill();
+        CenterTop();
+    }
+
+    private void ModelBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingUi) return;
+        if (ModelBox.SelectedItem is not ComboBoxItem item) return;
+        App.Settings.IslandModel = item.Tag as string ?? "notchnook";
+        App.Settings.Save();
+        ApplyModel();
+        ThemeStatus.Text = "Modelo aplicado: " + CurrentModel.Name + " — " + CurrentModel.Description;
+    }
+
+    private System.Windows.Media.Animation.IEasingFunction EasingForModel() => CurrentModel.Easing switch
+    {
+        "spring" => new ElasticEase { EasingMode = EasingMode.EaseOut, Oscillations = 1, Springiness = 4 },
+        "smooth" => new CubicEase { EasingMode = EasingMode.EaseOut },
+        _ => new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.4 },
+    };
+
+    /// <summary>Anima a largura mantendo a ilha centrada no monitor.</summary>
+    private void AnimatePillWidth(double to)
+    {
+        var dur = TimeSpan.FromMilliseconds(CurrentModel.ExpandMs);
+        var easing = EasingForModel();
+        BeginAnimation(WidthProperty, new DoubleAnimation(Width, to, dur) { EasingFunction = easing });
+        var (left, _) = IslandGeometry.ComputeLeftTop(_screen.Bounds.Left, _screen.Bounds.Top, _screen.Bounds.Width, to, App.Settings.NotchDocked,
+            System.Windows.Forms.Screen.PrimaryScreen is { } primary && primary.Bounds.Width > 0
+                ? SystemParameters.PrimaryScreenWidth / primary.Bounds.Width : 1.0);
+        BeginAnimation(LeftProperty, new DoubleAnimation(Left, left, dur) { EasingFunction = easing });
+    }
+
+    /// <summary>Dynamic Island: quando uma Live Activity começa, a pílula
+    /// cresce sozinha para mostrá-la e volta sozinha depois de 3 s.</summary>
+    private void MaybeDiPulse()
+    {
+        if (!CurrentModel.PulseOnActivity || _expanded) return;
+        AnimatePillWidth(460);
+        _diPulseTimer.Stop();
+        _diPulseTimer.Start();
+    }
+
+    private LiveActivityPill.Kind CurrentDiKind(out string title, out string detail, out double progress)
+    {
+        title = ""; detail = ""; progress = double.NaN;
+        if (_showingTransfer)
+        {
+            title = Path.GetFileName(_transferFileName); detail = "Recebendo";
+            progress = _transferProgress; return LiveActivityPill.Kind.Transfer;
+        }
+        if (_calls.InCall) { title = "Em chamada"; detail = "Ctrl+Alt+M silencia"; return LiveActivityPill.Kind.Call; }
+        if (_pomodoro.Running)
+        {
+            title = _pomodoro.IsBreak ? "Pausa" : "Foco";
+            detail = LiveActivityPill.TimerText(_pomodoro.Remaining); return LiveActivityPill.Kind.Timer;
+        }
+        if (_media.IsPlaying) { title = _media.Title; detail = _media.Artist; return LiveActivityPill.Kind.Music; }
+        if (_lastAgentNote is not null && DateTimeOffset.Now - _lastAgentNoteAt < TimeSpan.FromMinutes(30))
+        { title = _lastAgentNote; return LiveActivityPill.Kind.AgentDone; }
+        return LiveActivityPill.Kind.None;
+    }
+
+    private void UpdateDiPill()
+    {
+        var kind = CurrentDiKind(out var title, out var detail, out var progress);
+        var (leading, trailing) = LiveActivityPill.For(kind, title, detail, progress);
+        DiLeading.Text = leading;
+        DiTrailing.Text = trailing;
+        if (kind != _lastDiKind)
+        {
+            if (kind != LiveActivityPill.Kind.None) MaybeDiPulse();
+            _lastDiKind = kind;
+        }
+    }
+
     private void Expand()
     {
         if (_expanded || _isFullscreen) return;
         _expanded = true;
         _collapseTimer.Stop();
         MainTabs.Visibility = Visibility.Visible;
-        AnimateHeight(64, 480);
+        if (CurrentModel.CompactLayout == "di-split") AnimatePillWidth(440);
+        AnimateHeight(CurrentModel.PillHeight, 480);
     }
 
     private void Collapse()
@@ -250,14 +381,15 @@ public partial class MainWindow : Window
         if (!_expanded) return;
         _expanded = false;
         MainTabs.Visibility = Visibility.Collapsed;
-        AnimateHeight(Height, _isFullscreen ? 8 : 64);
+        if (CurrentModel.CompactLayout == "di-split") AnimatePillWidth(CurrentModel.PillWidth);
+        AnimateHeight(Height, _isFullscreen ? 8 : CurrentModel.PillHeight);
     }
 
     private void AnimateHeight(double from, double to)
     {
-        var anim = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(320))
+        var anim = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(CurrentModel.ExpandMs))
         {
-            EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.4 },
+            EasingFunction = EasingForModel(),
         };
         BeginAnimation(HeightProperty, anim);
     }
@@ -297,7 +429,7 @@ public partial class MainWindow : Window
         else
         {
             Opacity = 1;
-            if (!_expanded) Height = 64;
+            if (!_expanded) Height = CurrentModel.PillHeight;
             _gameStrip?.Hide();
         }
         if (_gameStrip?.IsVisible == true) UpdateGameStrip();
@@ -331,7 +463,7 @@ public partial class MainWindow : Window
         PlayPauseButton.Content = _media.IsPlaying ? "⏸" : "▶";
         MediaPosition.Text = _media.Duration > TimeSpan.Zero
             ? $"{_media.Position:mm\\:ss} / {_media.Duration:mm\\:ss}" : "";
-        if (!_expanded) PillTitle.Text = _media.IsPlaying ? $"▶ {_media.Title}" : "Island Share v2.0.1";
+        if (!_expanded) PillTitle.Text = _media.IsPlaying ? $"▶ {_media.Title}" : "Island Share v2.0.2";
         _ = FetchLyricsAsync();
         UpdatePillSubtitle();
     }
@@ -340,6 +472,7 @@ public partial class MainWindow : Window
     /// transferência, chamada, Pomodoro, música ou agente que terminou há pouco.</summary>
     private void UpdatePillSubtitle()
     {
+        UpdateDiPill(); // Dynamic Island: Live Activity dos dois lados
         if (_showingTransfer) return; // a transferência manda no subtítulo
         if (_calls.InCall)
         {
@@ -512,10 +645,13 @@ public partial class MainWindow : Window
     public void ShowTransferProgress(string fileName, double progress)
     {
         _showingTransfer = progress < 1;
+        _transferFileName = fileName;
+        _transferProgress = progress;
         TransferBar.Visibility = Visibility.Visible;
         TransferBar.Value = progress;
         PillSubtitle.Text = $"Recebendo {Path.GetFileName(fileName)}… {(int)(progress * 100)}%";
-        if (!_expanded && Height < 64) Height = 64;
+        UpdateDiPill();
+        if (!_expanded && Height < CurrentModel.PillHeight) Height = CurrentModel.PillHeight;
         if (progress >= 1)
         {
             TransferBar.Visibility = Visibility.Collapsed;
@@ -538,6 +674,7 @@ public partial class MainWindow : Window
     {
         _loadingUi = true;
         var s = App.Settings;
+        ModelBox.SelectedIndex = s.IslandModel switch { "dynamic-island" => 1, "ios" => 2, _ => 0 };
         ThemeBox.SelectedIndex = s.ThemeSkin switch { "glass" => 1, "acrylic" => 2, "notch" => 3, "neon" => 4, _ => 0 };
         AutoWallpaperBox.IsChecked = s.AutoWallpaperColor;
         AllMonitorsBox.IsChecked = s.ShowOnAllMonitors;

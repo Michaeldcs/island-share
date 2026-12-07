@@ -13,7 +13,7 @@
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <Version>2.0.1</Version>
+    <Version>2.0.2</Version>
     <Description>Ilha dinâmica para Windows com compartilhamento estilo Huawei Share (LocalSend v2.2).</Description>
   </PropertyGroup>
 
