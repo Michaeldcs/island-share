@@ -10,6 +10,7 @@ import com.islandshare.protocol.Protocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -183,7 +184,7 @@ class DiscoveryManager(
                     host.toByte(),
                 )
                 val ip = InetAddress.getByAddress(ipBytes).hostAddress ?: return@mapNotNull null
-                kotlinx.coroutines.async {
+                async {
                     semaphore.acquire()
                     try {
                         // Blank fingerprint -> TOFU: LocalSendClient pins to

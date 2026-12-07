@@ -7,7 +7,7 @@ using IslandShare.Views;
 
 namespace IslandShare;
 
-public partial class App : Application
+public partial class App : System.Windows.Application
 {
     public static AppSettings Settings { get; private set; } = new();
     public static DeviceCache DeviceCache { get; private set; } = null!;

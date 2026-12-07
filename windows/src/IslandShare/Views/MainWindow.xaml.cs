@@ -166,8 +166,8 @@ public partial class MainWindow : Window
         BeginAnimation(HeightProperty, anim);
     }
 
-    private void Window_MouseEnter(object sender, MouseEventArgs e) { _collapseTimer.Stop(); Expand(); }
-    private void Window_MouseLeave(object sender, MouseEventArgs e) { _collapseTimer.Start(); }
+    private void Window_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e) { _collapseTimer.Stop(); Expand(); }
+    private void Window_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e) { _collapseTimer.Start(); }
     private void Pill_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ClickCount == 2) { Collapse(); return; }
@@ -240,15 +240,15 @@ public partial class MainWindow : Window
 
     // ---------- Prateleira ----------
 
-    private void Window_DragEnter(object sender, DragEventArgs e)
+    private void Window_DragEnter(object sender, System.Windows.DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop) ? System.Windows.DragDropEffects.Copy : System.Windows.DragDropEffects.None;
         e.Handled = true;
     }
 
-    private void Window_Drop(object sender, DragEventArgs e)
+    private void Window_Drop(object sender, System.Windows.DragEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        if (e.Data.GetData(System.Windows.DataFormats.FileDrop) is string[] files)
         {
             App.Shelf.Add(files);
             Expand();
@@ -262,11 +262,11 @@ public partial class MainWindow : Window
         foreach (var p in App.Shelf.Items) ShelfList.Items.Add(p);
     }
 
-    private void ShelfList_PreviewMouseMove(object sender, MouseEventArgs e)
+    private void ShelfList_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (e.LeftButton != MouseButtonState.Pressed || ShelfList.SelectedItem is not string path) return;
-        var data = new DataObject(DataFormats.FileDrop, new[] { path });
-        DragDrop.DoDragDrop(ShelfList, data, DragDropEffects.Copy | DragDropEffects.Move);
+        var data = new System.Windows.DataObject(System.Windows.DataFormats.FileDrop, new[] { path });
+        DragDrop.DoDragDrop(ShelfList, data, System.Windows.DragDropEffects.Copy | System.Windows.DragDropEffects.Move);
     }
 
     private void ClearShelf_Click(object sender, RoutedEventArgs e) => App.Shelf.Clear();
