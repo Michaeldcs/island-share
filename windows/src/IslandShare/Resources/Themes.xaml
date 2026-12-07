@@ -36,7 +36,7 @@
       </Trigger>
     </Style.Triggers>
   </Style>
-  <Style x:Key="IslandAccentButton" TargetType="Button" BasedOn="{DynamicResource IslandButton}">
+  <Style x:Key="IslandAccentButton" TargetType="Button" BasedOn="{StaticResource IslandButton}">
     <Setter Property="Background" Value="{DynamicResource IslandAccent}" />
     <Setter Property="Foreground" Value="White" />
     <Setter Property="BorderBrush" Value="Transparent" />

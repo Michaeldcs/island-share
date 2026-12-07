@@ -208,6 +208,8 @@ public partial class App : System.Windows.Application
             {
                 ok, detail, left = Fin(left), top = Fin(top), width = Fin(width), height = Fin(height), opacity = Fin(opacity), fullscreen,
                 version = "2.0.2",
+                model = Settings.IslandModel,
+                smokeArgModel = _smokeModel,
                 screenWidth = sw,
                 screenHeight = sh,
             }, new JsonSerializerOptions { WriteIndented = true });
