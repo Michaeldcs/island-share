@@ -232,8 +232,8 @@ public partial class MainWindow : Window
             ? SystemParameters.PrimaryScreenWidth / primary.Bounds.Width
             : 1.0;
         var bounds = _screen.Bounds;
-        Left = bounds.Left * scale + (bounds.Width * scale - Width) / 2;
-        Top = App.Settings.NotchDocked ? bounds.Top * scale : bounds.Top * scale + 6;
+        (Left, Top) = IslandGeometry.ComputeLeftTop(
+            bounds.Left, bounds.Top, bounds.Width, Width, App.Settings.NotchDocked, scale);
     }
 
     private void Expand()
@@ -306,6 +306,10 @@ public partial class MainWindow : Window
     private void ShowGameStrip()
     {
         _gameStrip ??= new GameStripWindow();
+        // v2.0.1: a faixa não tinha Left — o Windows a colocava onde queria.
+        // Centraliza no topo do monitor principal, como a ilha.
+        _gameStrip.Left = (SystemParameters.PrimaryScreenWidth - _gameStrip.Width) / 2;
+        _gameStrip.Top = 6;
         if (!_gameStrip.IsVisible) _gameStrip.Show();
         UpdateGameStrip();
     }
@@ -327,7 +331,7 @@ public partial class MainWindow : Window
         PlayPauseButton.Content = _media.IsPlaying ? "⏸" : "▶";
         MediaPosition.Text = _media.Duration > TimeSpan.Zero
             ? $"{_media.Position:mm\\:ss} / {_media.Duration:mm\\:ss}" : "";
-        if (!_expanded) PillTitle.Text = _media.IsPlaying ? $"▶ {_media.Title}" : "Island Share v2";
+        if (!_expanded) PillTitle.Text = _media.IsPlaying ? $"▶ {_media.Title}" : "Island Share v2.0.1";
         _ = FetchLyricsAsync();
         UpdatePillSubtitle();
     }

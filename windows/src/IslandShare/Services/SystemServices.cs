@@ -3,6 +3,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
+using IslandShare.Protocol;
 
 namespace IslandShare.Services;
 
@@ -284,6 +285,8 @@ public static class FullscreenDetector
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO info);
+    [DllImport("user32.dll", CharSet = CharSet.Auto)] private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
@@ -298,12 +301,22 @@ public static class FullscreenDetector
         {
             var hwnd = GetForegroundWindow();
             if (hwnd == IntPtr.Zero) return false;
+            // v2.0.1: a nossa própria janela nunca é "tela cheia" — sem isso,
+            // a ilha podia se esconder de si mesma.
+            GetWindowThreadProcessId(hwnd, out var pid);
+            if (pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id) return false;
+            // v2.0.1: a área de trabalho nua (Progman/WorkerW) cobre o monitor
+            // inteiro, mas não é jogo/vídeo — não pode esconder a ilha.
+            var name = new System.Text.StringBuilder(256);
+            if (GetClassName(hwnd, name, name.Capacity) > 0
+                && FullscreenMath.IsShellWindowClass(name.ToString()))
+                return false;
             if (!GetWindowRect(hwnd, out var rect)) return false;
             var monitor = MonitorFromWindow(hwnd, 2);
             var info = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
             if (!GetMonitorInfo(monitor, ref info)) return false;
-            return rect.Left <= info.rcMonitor.Left && rect.Top <= info.rcMonitor.Top
-                && rect.Right >= info.rcMonitor.Right && rect.Bottom >= info.rcMonitor.Bottom;
+            return FullscreenMath.IsCovering(rect.Left, rect.Top, rect.Right, rect.Bottom,
+                info.rcMonitor.Left, info.rcMonitor.Top, info.rcMonitor.Right, info.rcMonitor.Bottom);
         }
         catch { return false; }
     }

@@ -18,6 +18,26 @@ jobs:
         run: dotnet test windows/IslandShare.sln -c Release --logger trx
       - name: Publish (single-file, self-contained)
         run: dotnet publish windows/src/IslandShare/IslandShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+      # v2.0.1: TESTE ANTES DE MANDAR — abre a ilha de verdade no runner
+      # Windows e prova que ela fica visível no topo-centro numa área de
+      # trabalho nua (o bug do vídeo: a ilha sumia no desktop do Michael).
+      # Sem servidor/bandeja/firewall no modo smoke-test. Se o smoke-test
+      # falhar, o CI falha e nada é entregue.
+      - name: Smoke test (ilha aberta no Windows real)
+        run: |
+          $exe = "windows/src/IslandShare/bin/Release/net8.0-windows10.0.19041.0/win-x64/publish/IslandShare.exe"
+          $out = "$env:RUNNER_TEMP\islandshare-smoke.json"
+          $proc = Start-Process $exe -ArgumentList "--smoke-test","--smoke-out=$out" -PassThru
+          if (-not $proc.WaitForExit(60000)) { $proc.Kill(); throw "smoke test timed out after 60s" }
+          Get-Content $out
+          if ($proc.ExitCode -ne 0) { throw "smoke test failed, exit code $($proc.ExitCode)" }
+      - name: Upload smoke-test result
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: islandshare-smoke-test
+          path: ${{ runner.temp }}/islandshare-smoke.json
+          if-no-files-found: warn
       - name: Zip exe
         run: Compress-Archive -Path windows/src/IslandShare/bin/Release/net8.0-windows10.0.19041.0/win-x64/publish/IslandShare.exe -DestinationPath IslandShare-win-x64.zip
       - name: Upload Windows zip

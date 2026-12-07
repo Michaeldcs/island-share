@@ -26,7 +26,7 @@
         <Ellipse Width="14" Height="14" Fill="{DynamicResource IslandAccentGreen}"
                  VerticalAlignment="Center" Margin="4,0,8,0" />
         <StackPanel Grid.Column="1" VerticalAlignment="Center">
-          <TextBlock x:Name="PillTitle" Text="Island Share v2" FontWeight="SemiBold" FontSize="13"
+          <TextBlock x:Name="PillTitle" Text="Island Share v2.0.1" FontWeight="SemiBold" FontSize="13"
                      Foreground="{DynamicResource IslandForeground}" TextTrimming="CharacterEllipsis" />
           <TextBlock x:Name="PillSubtitle" Text="Acer Nitro · pronto para receber" FontSize="11"
                      Foreground="{DynamicResource IslandMuted}" TextTrimming="CharacterEllipsis" />

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using System.Windows;
 using IslandShare.Protocol;
 using IslandShare.Services;
@@ -25,12 +26,41 @@ public partial class App : System.Windows.Application
 
     private System.Threading.Mutex? _mutex;
     private System.Windows.Forms.NotifyIcon? _tray;
+    private bool _smokeTest;
+    private string _smokeOut = "";
 
     protected override async void OnStartup(StartupEventArgs e)
     {
+        // v2.0.1: erro na inicialização nunca mais pode ser silencioso.
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => WriteStartupError(args.ExceptionObject as Exception);
+        DispatcherUnhandledException += (_, args) =>
+        {
+            WriteStartupError(args.Exception);
+            if (!_smokeTest)
+                System.Windows.MessageBox.Show("O Island Share fechou por um erro na inicialização:\n\n" + args.Exception.Message +
+                    "\n\nDetalhes em %AppData%\\IslandShare\\startup-error.log", "Island Share",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            args.Handled = true;
+            Shutdown(1);
+        };
+
+        // Modo smoke-test (CI): abre a ilha de verdade no runner Windows e
+        // prova posição/visibilidade, sem servidor, sem bandeja, sem firewall.
+        _smokeTest = e.Args.Contains("--smoke-test", StringComparer.OrdinalIgnoreCase);
+        _smokeOut = e.Args.FirstOrDefault(a => a.StartsWith("--smoke-out=", StringComparison.OrdinalIgnoreCase))?["--smoke-out=".Length..]
+            ?? Path.Combine(Path.GetTempPath(), "islandshare-smoke.json");
+
         // Uma única instância.
         _mutex = new System.Threading.Mutex(true, "IslandShare-v1", out var isNew);
-        if (!isNew) { Shutdown(); return; }
+        if (!isNew)
+        {
+            // v2.0.1: antes fechava em silêncio — o usuário clicava e "nada
+            // acontecia". Agora avisa o que fazer (no smoke-test, só registra).
+            if (_smokeTest) { WriteSmokeResult(false, "another instance already running"); Shutdown(1); return; }
+            System.Windows.MessageBox.Show(StartupMessages.AlreadyRunning, "Island Share",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            Shutdown(); return;
+        }
 
         AppDataFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "IslandShare");
@@ -63,6 +93,10 @@ public partial class App : System.Windows.Application
         Tasks.Load(Path.Combine(AppDataFolder, "tasks.json")); // v2
 
         base.OnStartup(e);
+
+        // v2.0.1 (smoke-test): prova a ilha aberta no Windows real e sai.
+        // Sem servidor LocalSend, sem descoberta, sem firewall, sem bandeja.
+        if (_smokeTest) { _ = RunSmokeTestAsync(); return; }
 
         // v2: 1 pílula por monitor (a principal é a do StartupUri; as demais
         // são janelas secundárias, sem atalhos globais nem listener de clipboard).
@@ -126,6 +160,82 @@ public partial class App : System.Windows.Application
 
         // Lembretes: dispara popup sobre qualquer janela, inclusive jogos.
         Reminders.ReminderDue += r => Dispatcher.Invoke(() => new ReminderPopup(r).Show());
+    }
+
+    /// <summary>Registra erro de inicialização num arquivo — nunca some em silêncio.</summary>
+    private void WriteStartupError(Exception? ex)
+    {
+        try
+        {
+            var folder = string.IsNullOrWhiteSpace(AppDataFolder)
+                ? Path.GetTempPath() : AppDataFolder;
+            Directory.CreateDirectory(folder);
+            File.AppendAllText(Path.Combine(folder, "startup-error.log"),
+                $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss}] {ex}\n");
+        }
+        catch { /* log nunca pode derrubar o app */ }
+    }
+
+    private void WriteSmokeResult(bool ok, string detail, double left = double.NaN, double top = double.NaN,
+        double width = double.NaN, double height = double.NaN, double opacity = double.NaN, bool fullscreen = false)
+    {
+        try
+        {
+            var json = JsonSerializer.Serialize(new
+            {
+                ok, detail, left, top, width, height, opacity, fullscreen,
+                version = "2.0.1",
+                screenWidth = SystemParameters.PrimaryScreenWidth,
+                screenHeight = SystemParameters.PrimaryScreenHeight,
+            }, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(_smokeOut, json);
+        }
+        catch { /* se nem o arquivo sai, o exit code já diz que falhou */ }
+    }
+
+    /// <summary>
+    /// Smoke-test (CI, runner Windows): espera a ilha carregar e um tick do
+    /// detector de tela cheia (2 s), depois prova que a ilha está visível no
+    /// topo-centro — e que a área de trabalho nua do runner NÃO a escondeu
+    /// (o bug da v2.0.0). Sai com 0 se tudo confere, 1 se algo falhar.
+    /// </summary>
+    private async Task RunSmokeTestAsync()
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            var ok = true;
+            var problems = new List<string>();
+            double left = double.NaN, top = double.NaN, width = double.NaN, height = double.NaN, opacity = double.NaN;
+            var fullscreen = false;
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (MainWindow is not Views.MainWindow w)
+                {
+                    ok = false; problems.Add("MainWindow is null"); return;
+                }
+                left = w.Left; top = w.Top; width = w.Width; height = w.Height; opacity = w.Opacity;
+                if (!w.IsLoaded) { ok = false; problems.Add("window not loaded"); }
+                if (!w.IsVisible) { ok = false; problems.Add("window not visible"); }
+                if (Math.Abs(width - 440) > 1) { ok = false; problems.Add($"width={width}, expected 440"); }
+                if (height < 60) { ok = false; problems.Add($"height={height}, expected 64 (fullscreen bug?)"); }
+                if (top < 0 || top > 20) { ok = false; problems.Add($"top={top}, expected 0..20"); }
+                if (left < -1 || left > SystemParameters.PrimaryScreenWidth - 440 + 1)
+                { ok = false; problems.Add($"left={left}, expected 0..{SystemParameters.PrimaryScreenWidth - 440}"); }
+                if (opacity < 0.9) { ok = false; problems.Add($"opacity={opacity}, expected 1"); }
+                fullscreen = FullscreenDetector.IsForegroundFullscreen();
+                if (fullscreen) { ok = false; problems.Add("foreground wrongly detected as fullscreen on bare desktop"); }
+            });
+            WriteSmokeResult(ok, problems.Count == 0 ? "island visible at top-center" : string.Join("; ", problems),
+                left, top, width, height, opacity, fullscreen);
+            Shutdown(ok ? 0 : 1);
+        }
+        catch (Exception ex)
+        {
+            WriteStartupError(ex);
+            WriteSmokeResult(false, "smoke test crashed: " + ex.Message);
+            Shutdown(1);
+        }
     }
 
     private async Task ScanSubnetsAsync()
