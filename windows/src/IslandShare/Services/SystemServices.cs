@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 
@@ -59,6 +60,9 @@ public static class ScreenshotService
 public sealed class RecordingService
 {
     private Windows.Media.AppRecording.AppRecordingManager? _manager;
+    // A operação devolvida por StartRecordingToFileAsync: parar a gravação
+    // é CANCELAR essa operação (a API WinRT não tem StopRecordingAsync).
+    private Windows.Foundation.IAsyncOperation<Windows.Media.AppRecording.AppRecordingResult>? _recordOperation;
     private string? _recordedPath;
     public bool IsRecording { get; private set; }
 
@@ -79,7 +83,8 @@ public sealed class RecordingService
             var file = await folderObj.CreateFileAsync(
                 fileName, Windows.Storage.CreationCollisionOption.GenerateUniqueName);
             _recordedPath = file.Path;
-            var result = await _manager.StartRecordingToFileAsync(file);
+            _recordOperation = _manager.StartRecordingToFileAsync(file);
+            var result = await _recordOperation;
             if (!result.Succeeded) return (false, null, result.ExtendedError?.Message ?? "Falha ao iniciar a gravação.");
             IsRecording = true;
             return (true, file.Path, null);
@@ -92,9 +97,15 @@ public sealed class RecordingService
         try
         {
             if (_manager is null || !IsRecording) return null;
-            var result = await _manager.StopRecordingAsync();
+            // Parar = cancelar a operação de gravação (Microsoft Learn:
+            // "Manually start and stop recording your app to a file").
+            // O cancelamento finaliza o arquivo no disco.
+            _recordOperation?.Cancel();
+            try { if (_recordOperation is not null) await _recordOperation; }
+            catch (TaskCanceledException) { /* esperado: o cancelamento parou a gravação */ }
             IsRecording = false;
-            return result.Succeeded ? _recordedPath : null;
+            _recordOperation = null;
+            return _recordedPath;
         }
         catch { IsRecording = false; return null; }
     }

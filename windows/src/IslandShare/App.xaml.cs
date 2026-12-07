@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Security.Cryptography.X509Certificates;
 using System.Windows;
 using IslandShare.Protocol;
@@ -37,9 +38,10 @@ public partial class App : System.Windows.Application
         DeviceCache = new DeviceCache(Path.Combine(AppDataFolder, "devices.json"));
 
         // Certificado autoassinado persistido; fingerprint = SHA-256 dele (§2 do protocolo).
+        // (Qualificado: a propriedade App.Fingerprint esconde o tipo Fingerprint.)
         var certPath = Path.Combine(AppDataFolder, "cert.pem");
-        X509Certificate2 cert = Fingerprint.GetOrCreate(certPath, Settings.DeviceName);
-        Fingerprint = Fingerprint.OfCertificate(cert);
+        X509Certificate2 cert = IslandShare.Protocol.Fingerprint.GetOrCreate(certPath, Settings.DeviceName);
+        Fingerprint = IslandShare.Protocol.Fingerprint.OfCertificate(cert);
 
         SelfInfo = new DeviceInfo
         {
@@ -64,7 +66,7 @@ public partial class App : System.Windows.Application
         Server.TransferProgress += (s, p) =>
         {
             if (MainWindow is Views.MainWindow w)
-                w.Dispatcher.Invoke(() => w.ShowTransferProgress(s, p));
+                w.Dispatcher.Invoke(() => w.ShowTransferProgress(p.FileName, p.Progress));
         };
         Server.TransferCompleted += OnTransferCompleted;
         Server.DeviceSeen += info => DeviceCache.Upsert(info, null);

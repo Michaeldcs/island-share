@@ -173,7 +173,7 @@ data class PrepareUploadRequest(
             val info = root.obj("info")?.let { DeviceInfo.fromJson(it) }
                 ?: error("prepare-upload: missing info")
             val filesObj = root.obj("files") ?: error("prepare-upload: missing files")
-            val files = filesObj.map.entries.mapValues { (_, v) ->
+            val files = filesObj.map.mapValues { (_, v) ->
                 FileMeta.fromJson(v as Json.Value.Obj)
             }
             return PrepareUploadRequest(info, files)
@@ -198,7 +198,7 @@ data class PrepareUploadResponse(
         fun fromJson(text: String): PrepareUploadResponse {
             val root = Json.parseObject(text)
             val filesObj = root.obj("files") ?: error("prepare-upload response: missing files")
-            val tokens = filesObj.map.entries.mapValues { (_, v) -> (v as Json.Value.Str).v }
+            val tokens = filesObj.map.mapValues { (_, v) -> (v as Json.Value.Str).v }
             return PrepareUploadResponse(
                 sessionId = root.str("sessionId") ?: "",
                 tokens = tokens,

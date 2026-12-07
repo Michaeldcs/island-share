@@ -35,6 +35,10 @@ class CertManager(context: Context) {
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         private const val ALIAS = "island-share-server"
         private const val VALIDITY_YEARS = 10
+
+        /** For tests / diagnostics: fingerprint of any certificate. */
+        fun fingerprintOf(cert: Certificate): String =
+            Fingerprint.sha256Hex(cert.encoded)
     }
 
     /** The (single) certificate, generating it on first use. Thread-safe. */
@@ -80,12 +84,6 @@ class CertManager(context: Context) {
 
     private fun loadKeyStore(): KeyStore =
         KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-
-    /** For tests / diagnostics: fingerprint of any certificate. */
-    companion object {
-        fun fingerprintOf(cert: Certificate): String =
-            Fingerprint.sha256Hex(cert.encoded)
-    }
 }
 
 /** For unit tests that cannot touch the Android Keystore: the pure function
