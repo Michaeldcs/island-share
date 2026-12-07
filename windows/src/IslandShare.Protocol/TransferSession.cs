@@ -23,10 +23,11 @@ public sealed class TransferSession
     {
         Sender = sender;
         Files = files.ToDictionary(f => f.Id);
+        var assigned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in Files.Values)
         {
             Tokens[f.Id] = Guid.NewGuid().ToString("N");
-            DestinationPaths[f.Id] = ReceiveFolder.UniquePath(receiveFolder, f.FileName);
+            DestinationPaths[f.Id] = ReceiveFolder.UniquePath(receiveFolder, f.FileName, assigned);
             ReceivedBytes[f.Id] = 0;
         }
     }

@@ -72,18 +72,29 @@ public static class ReceiveFolder
         return name;
     }
 
-    /// <summary>Se o arquivo já existe, cria "nome (2).ext", "nome (3).ext"... — nunca sobrescreve.</summary>
-    public static string UniquePath(string folder, string fileName)
+    /// <summary>Se o arquivo já existe, cria "nome (2).ext", "nome (3).ext"... — nunca sobrescreve.
+    /// <paramref name="reserved"/> (opcional) são caminhos já entregues nesta sessão:
+    /// dois arquivos com o mesmo nome no mesmo envio também não podem colidir,
+    /// mesmo que nenhum dos dois exista ainda no disco.</summary>
+    public static string UniquePath(string folder, string fileName, ISet<string>? reserved = null)
     {
         var safe = SanitizeFileName(fileName);
         var path = Path.Combine(folder, safe);
-        if (!File.Exists(path)) return path;
+        if (!File.Exists(path) && !(reserved?.Contains(path) ?? false))
+        {
+            reserved?.Add(path);
+            return path;
+        }
         var stem = Path.GetFileNameWithoutExtension(safe);
         var ext = Path.GetExtension(safe);
         for (var i = 2; ; i++)
         {
             path = Path.Combine(folder, $"{stem} ({i}){ext}");
-            if (!File.Exists(path)) return path;
+            if (!File.Exists(path) && !(reserved?.Contains(path) ?? false))
+            {
+                reserved?.Add(path);
+                return path;
+            }
         }
     }
 
