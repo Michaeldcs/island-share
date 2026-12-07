@@ -47,12 +47,17 @@ jobs:
             ${{ runner.temp }}/islandshare-smoke.json
             ${{ runner.temp }}/islandshare-smoke-di.json
           if-no-files-found: warn
+      - name: Collect startup-error log
+        if: always()
+        run: |
+          $log = "$env:APPDATA\IslandShare\startup-error.log"
+          if (Test-Path $log) { Copy-Item $log "$env:RUNNER_TEMP\islandshare-startup-error.log"; Get-Content $log } else { Write-Host "no startup-error.log" }
       - name: Upload startup-error log
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: islandshare-startup-error-log
-          path: ${{ env.APPDATA }}\IslandShare\startup-error.log
+          path: ${{ runner.temp }}/islandshare-startup-error.log
           if-no-files-found: warn
       - name: Zip exe
         run: Compress-Archive -Path windows/src/IslandShare/bin/Release/net8.0-windows10.0.19041.0/win-x64/publish/IslandShare.exe -DestinationPath IslandShare-win-x64.zip

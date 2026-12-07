@@ -188,11 +188,14 @@ public partial class App : System.Windows.Application
         catch { /* log nunca pode derrubar o app */ }
     }
 
-    private void WriteSmokeResult(bool ok, string detail, double left = double.NaN, double top = double.NaN,
-        double width = double.NaN, double height = double.NaN, double opacity = double.NaN, bool fullscreen = false)
+    private void WriteSmokeResult(bool ok, string detail, double? left = null, double? top = null,
+        double? width = null, double? height = null, double? opacity = null, bool fullscreen = false)
     {
         try
         {
+            // v2.0.2: os valores eram double.NaN por padrão e o System.Text.Json
+            // rejeita NaN — o arquivo nunca era escrito e o CI falhava sem dizer
+            // por quê. Agora são nullable: sem valor, sai null no JSON.
             var json = JsonSerializer.Serialize(new
             {
                 ok, detail, left, top, width, height, opacity, fullscreen,
@@ -202,7 +205,11 @@ public partial class App : System.Windows.Application
             }, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(_smokeOut, json);
         }
-        catch { /* se nem o arquivo sai, o exit code já diz que falhou */ }
+        catch (Exception ex)
+        {
+            // Último recurso: se nem o JSON sai, deixa um texto simples.
+            try { File.WriteAllText(_smokeOut, $"{{\"ok\":false,\"detail\":\"write failed: {ex.Message}\"}}"); } catch { }
+        }
     }
 
     /// <summary>
@@ -221,7 +228,7 @@ public partial class App : System.Windows.Application
             await Task.Delay(TimeSpan.FromSeconds(4));
             var ok = true;
             var problems = new List<string>();
-            double left = double.NaN, top = double.NaN, width = double.NaN, height = double.NaN, opacity = double.NaN;
+            double? left = null, top = null, width = null, height = null, opacity = null;
             var fullscreen = false;
             var model = IslandModels.Get(Settings.IslandModel);
             await Dispatcher.InvokeAsync(() =>
