@@ -767,8 +767,8 @@ public partial class MainWindow : Window
         {
             var row = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
             var check = new System.Windows.Controls.CheckBox { IsChecked = t.Done, Tag = t.Id, VerticalAlignment = VerticalAlignment.Center };
-            check.Checked += (_, _) => App.Tasks.Toggle((Guid)((System.Windows.Controls.CheckBox)_).Tag);
-            check.Unchecked += (_, _) => App.Tasks.Toggle((Guid)((System.Windows.Controls.CheckBox)_).Tag);
+            check.Checked += (s, _) => App.Tasks.Toggle((Guid)((System.Windows.Controls.CheckBox)s).Tag);
+            check.Unchecked += (s, _) => App.Tasks.Toggle((Guid)((System.Windows.Controls.CheckBox)s).Tag);
             var label = new TextBlock
             {
                 Text = t.Text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0),
@@ -776,7 +776,7 @@ public partial class MainWindow : Window
                 Foreground = (System.Windows.Media.Brush)FindResource("IslandForeground"),
             };
             var del = new System.Windows.Controls.Button { Content = "✕", Width = 26, Margin = new Thickness(8, 0, 0, 0), Tag = t.Id };
-            del.Click += (_, _) => { App.Tasks.Remove((Guid)((System.Windows.Controls.Button)_).Tag); RefreshTasks(); };
+            del.Click += (s, _) => { App.Tasks.Remove((Guid)((System.Windows.Controls.Button)s).Tag); RefreshTasks(); };
             row.Children.Add(check);
             row.Children.Add(label);
             row.Children.Add(del);
@@ -1042,9 +1042,9 @@ public partial class MainWindow : Window
                 Minimum = 0, Maximum = 100, Value = s.Volume * 100,
                 VerticalAlignment = VerticalAlignment.Center, Tag = s.InstanceId,
             };
-            slider.ValueChanged += (_, e) =>
+            slider.ValueChanged += (s, e) =>
             {
-                if (((Slider)_).Tag is string id)
+                if (((Slider)s).Tag is string id)
                     CoreAudio.SetSessionVolume(id, (float)(e.NewValue / 100));
             };
             var peak = new TextBlock
