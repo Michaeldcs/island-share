@@ -198,11 +198,15 @@ public partial class App : System.Windows.Application
             // por quê. Agora são nullable: sem valor, sai null no JSON.
             // v2.0.2b: numa sessão sem monitor real (runner), PrimaryScreenWidth
             // pode ser ±Infinity — também rejeitado pelo JSON. Só usa se finito.
-            double? sw = double.IsFinite(SystemParameters.PrimaryScreenWidth) ? SystemParameters.PrimaryScreenWidth : null;
-            double? sh = double.IsFinite(SystemParameters.PrimaryScreenHeight) ? SystemParameters.PrimaryScreenHeight : null;
+            // v2.0.2c: Left/Top/Width de uma janela que nunca carregou são NaN —
+            // sanitiza TODOS os números (a mensagem de erro do .NET fala em
+            // "infinity" para NaN também).
+            static double? Fin(double? v) => v is { } d && double.IsFinite(d) ? d : null;
+            double? sw = Fin(SystemParameters.PrimaryScreenWidth);
+            double? sh = Fin(SystemParameters.PrimaryScreenHeight);
             var json = JsonSerializer.Serialize(new
             {
-                ok, detail, left, top, width, height, opacity, fullscreen,
+                ok, detail, left = Fin(left), top = Fin(top), width = Fin(width), height = Fin(height), opacity = Fin(opacity), fullscreen,
                 version = "2.0.2",
                 screenWidth = sw,
                 screenHeight = sh,
