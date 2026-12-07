@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>IslandShare.Protocol</AssemblyName>
+    <RootNamespace>IslandShare.Protocol</RootNamespace>
+    <!-- Platform-agnostic: no Windows-only APIs in this library. -->
+  </PropertyGroup>
+</Project>

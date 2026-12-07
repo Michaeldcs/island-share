@@ -1,0 +1,30 @@
+# Workflow de exemplo — COPIAR para .github/workflows/build-windows.yml na raiz do repo.
+# (O builder Windows não pode tocar na raiz do repo; o coordenador copia este arquivo.)
+name: Build Island Share (Windows)
+
+on:
+  push:
+    paths:
+      - "apps/island-share/windows/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/island-share/windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Test (protocol, multiplataforma)
+        run: dotnet test IslandShare.sln -c Release
+      - name: Publish (single-file, self-contained)
+        run: dotnet publish src/IslandShare/IslandShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+      - name: Upload exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: IslandShare-win-x64
+          path: src/IslandShare/bin/Release/net8.0-windows10.0.19041.0/win-x64/publish/IslandShare.exe

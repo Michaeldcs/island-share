@@ -1,0 +1,181 @@
+<Window x:Class="IslandShare.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Island Share" Width="440" Height="64" Top="6"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
+        AllowDrop="True" MouseEnter="Window_MouseEnter" MouseLeave="Window_MouseLeave"
+        MouseWheel="Window_MouseWheel" Drop="Window_Drop" DragEnter="Window_DragEnter">
+  <Border x:Name="IslandBorder" Background="{StaticResource IslandBackground}"
+          BorderBrush="{StaticResource IslandBorder}" BorderThickness="1"
+          CornerRadius="32" Padding="10,6">
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+
+      <!-- Pílula (sempre visível) -->
+      <Grid Grid.Row="0" Height="48" MouseLeftButtonDown="Pill_MouseLeftButtonDown">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="*" />
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Ellipse Width="14" Height="14" Fill="{StaticResource IslandAccentGreen}"
+                 VerticalAlignment="Center" Margin="4,0,8,0" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock x:Name="PillTitle" Text="Island Share" FontWeight="SemiBold" FontSize="13"
+                     Foreground="{StaticResource IslandForeground}" TextTrimming="CharacterEllipsis" />
+          <TextBlock x:Name="PillSubtitle" Text="Acer Nitro · pronto para receber" FontSize="11"
+                     Foreground="{StaticResource IslandMuted}" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <TextBlock x:Name="CallTimer" Grid.Column="2" Text="" FontSize="12" Foreground="#FFFF9F0A"
+                   VerticalAlignment="Center" Margin="8,0" Visibility="Collapsed" />
+        <Button Grid.Column="3" Content="⚙" Width="30" Height="30" FontSize="14"
+                Style="{StaticResource IslandButton}" Click="SettingsButton_Click"
+                ToolTip="Abrir configurações" />
+        <!-- Barra de progresso da transferência -->
+        <ProgressBar x:Name="TransferBar" Grid.Column="1" Height="4" VerticalAlignment="Bottom"
+                     Visibility="Collapsed" Minimum="0" Maximum="1" />
+      </Grid>
+
+      <!-- Cartão expandido -->
+      <TabControl x:Name="MainTabs" Grid.Row="1" Visibility="Collapsed" Margin="0,8,0,0" Height="400">
+        <TabItem Header="Tocando agora">
+          <StackPanel Margin="6">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="96" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <Border Width="88" Height="88" CornerRadius="12" Background="{StaticResource IslandCard}">
+                <Image x:Name="CoverImage" Stretch="UniformToFill" />
+              </Border>
+              <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="MediaTitle" Text="Nada tocando" FontWeight="SemiBold" FontSize="14"
+                           TextWrapping="Wrap" Foreground="{StaticResource IslandForeground}" />
+                <TextBlock x:Name="MediaArtist" Text="" FontSize="12"
+                           Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" />
+                <TextBlock x:Name="MediaPosition" Text="" FontSize="11"
+                           Foreground="{StaticResource IslandMuted}" Margin="0,6,0,0" />
+              </StackPanel>
+            </Grid>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+              <Button Content="⏮" Width="48" Style="{StaticResource IslandButton}" Click="Prev_Click" />
+              <Button x:Name="PlayPauseButton" Content="▶" Width="56" Style="{StaticResource IslandAccentButton}" Click="PlayPause_Click" />
+              <Button Content="⏭" Width="48" Style="{StaticResource IslandButton}" Click="Next_Click" />
+            </StackPanel>
+            <TextBlock Text="Fonte: sessão de mídia do Windows (SMTC). Sem letra no v1."
+                       FontSize="11" Foreground="{StaticResource IslandMuted}" Margin="0,12,0,0" TextWrapping="Wrap" />
+          </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Prateleira">
+          <StackPanel Margin="6">
+            <TextBlock Text="Arraste arquivos para a ilha para estacionar aqui. Arraste de volta para qualquer app ou pasta."
+                       FontSize="11" Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" />
+            <ListBox x:Name="ShelfList" Height="220" Margin="0,8,0,0"
+                     PreviewMouseMove="ShelfList_PreviewMouseMove" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+              <Button Content="Enviar para o celular" Style="{StaticResource IslandAccentButton}" Click="SendShelf_Click" />
+              <Button Content="Limpar" Style="{StaticResource IslandButton}" Click="ClearShelf_Click" />
+            </StackPanel>
+          </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Área de transferência">
+          <StackPanel Margin="6">
+            <TextBlock Text="Histórico local — nada sai do PC. Clique para restaurar."
+                       FontSize="11" Foreground="{StaticResource IslandMuted}" />
+            <ListBox x:Name="ClipboardList" Height="280" Margin="0,8,0,0"
+                     SelectionChanged="ClipboardList_SelectionChanged" />
+          </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Dispositivos">
+          <StackPanel Margin="6">
+            <TextBlock x:Name="FirewallNote" FontSize="11" Foreground="#FFFF9F0A" TextWrapping="Wrap"
+                       Text="Rede precisa estar como Privada; porta 53317 liberada no firewall." />
+            <ListBox x:Name="DevicesList" Height="200" Margin="0,8,0,0" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+              <Button Content="Atualizar" Style="{StaticResource IslandButton}" Click="RefreshDevices_Click" />
+              <Button Content="Enviar prateleira p/ selecionado" Style="{StaticResource IslandAccentButton}" Click="SendToSelected_Click" />
+            </StackPanel>
+            <TextBlock x:Name="SendStatus" FontSize="11" Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" />
+          </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Lembretes">
+          <StackPanel Margin="6">
+            <StackPanel Orientation="Horizontal">
+              <TextBox x:Name="ReminderText" Width="230" />
+              <ComboBox x:Name="ReminderMinutes" Width="70" Margin="6,0">
+                <ComboBoxItem Content="5 min" Tag="5" />
+                <ComboBoxItem Content="15 min" Tag="15" IsSelected="True" />
+                <ComboBoxItem Content="30 min" Tag="30" />
+                <ComboBoxItem Content="60 min" Tag="60" />
+              </ComboBox>
+              <Button Content="+" Width="34" Style="{StaticResource IslandAccentButton}" Click="AddReminder_Click" />
+            </StackPanel>
+            <ListBox x:Name="RemindersList" Height="260" Margin="0,8,0,0" />
+          </StackPanel>
+        </TabItem>
+
+        <TabItem Header="Controles">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="6">
+            <StackPanel>
+              <TextBlock Text="Volume" FontWeight="SemiBold" Foreground="{StaticResource IslandForeground}" />
+              <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" Margin="0,4,0,8"
+                      ValueChanged="VolumeSlider_ValueChanged" />
+              <TextBlock Text="Brilho" FontWeight="SemiBold" Foreground="{StaticResource IslandForeground}" />
+              <Slider x:Name="BrightnessSlider" Minimum="0" Maximum="100" Margin="0,4,0,8"
+                      ValueChanged="BrightnessSlider_ValueChanged" />
+              <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
+                <Button Content="Wi-Fi / Bluetooth" Style="{StaticResource IslandButton}" Click="Radios_Click" />
+                <Button Content="🌙 Modo noturno" Style="{StaticResource IslandButton}" Click="NightMode_Click" />
+              </StackPanel>
+              <TextBlock x:Name="RadiosStatus" FontSize="11" Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" />
+              <Separator Margin="0,10" />
+              <TextBlock Text="Ilha" FontWeight="SemiBold" Foreground="{StaticResource IslandForeground}" />
+              <ComboBox x:Name="ThemeBox" Margin="0,4,0,4" SelectionChanged="ThemeBox_SelectionChanged">
+                <ComboBoxItem Content="Escuro" Tag="dark" />
+                <ComboBoxItem Content="Liquid Glass" Tag="glass" />
+                <ComboBoxItem Content="Acrílico" Tag="acrylic" />
+              </ComboBox>
+              <CheckBox x:Name="NotchDockedBox" Content="Modo notch (preso na borda)" Margin="0,4"
+                        Checked="IslandMode_Changed" Unchecked="IslandMode_Changed" />
+              <CheckBox x:Name="HideFullscreenBox" Content="Esconder em jogo/vídeo em tela cheia" Margin="0,4"
+                        Checked="IslandMode_Changed" Unchecked="IslandMode_Changed" />
+              <CheckBox x:Name="GameStripBox" Content="Mostrar faixa de FPS/CPU/GPU/RAM em jogos" Margin="0,4"
+                        Checked="IslandMode_Changed" Unchecked="IslandMode_Changed" />
+              <Separator Margin="0,10" />
+              <TextBlock Text="Compartilhamento" FontWeight="SemiBold" Foreground="{StaticResource IslandForeground}" />
+              <StackPanel Orientation="Horizontal" Margin="0,4">
+                <TextBlock Text="Nome do PC:" VerticalAlignment="Center" Width="90" />
+                <TextBox x:Name="DeviceNameBox" Width="180" />
+                <Button Content="Salvar" Style="{StaticResource IslandButton}" Click="SaveDeviceName_Click" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Margin="0,4">
+                <TextBlock Text="Pasta de recebimento:" VerticalAlignment="Center" Width="130" />
+                <TextBox x:Name="ReceiveFolderBox" Width="220" />
+              </StackPanel>
+              <CheckBox x:Name="AutoAcceptBox" Content="Aceitar sempre de aparelhos confiáveis (padrão: desligado)"
+                        Margin="0,4" Checked="SharingSetting_Changed" Unchecked="SharingSetting_Changed" />
+              <CheckBox x:Name="AutoOpenBox" Content="Abrir a pasta ao receber (estilo Huawei Share)"
+                        Margin="0,4" Checked="SharingSetting_Changed" Unchecked="SharingSetting_Changed" />
+              <TextBlock FontSize="11" Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" Margin="0,8,0,0"
+                         Text="Atalho global: Ctrl+Alt+M silencia o microfone em todos os apps. Captura de tela e gravação: botões abaixo." />
+              <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Content="📷 Captura de tela" Style="{StaticResource IslandButton}" Click="Screenshot_Click" />
+                <Button x:Name="RecordButton" Content="● Gravar tela" Style="{StaticResource IslandButton}" Click="Record_Click" />
+              </StackPanel>
+              <TextBlock x:Name="CaptureStatus" FontSize="11" Foreground="{StaticResource IslandMuted}" TextWrapping="Wrap" Margin="0,6,0,0" />
+            </StackPanel>
+          </ScrollViewer>
+        </TabItem>
+      </TabControl>
+    </Grid>
+  </Border>
+</Window>

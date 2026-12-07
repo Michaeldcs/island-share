@@ -1,0 +1,14 @@
+# Island Share — Android companion app (LocalSend Protocol v2.2)
+# Build: ./gradlew assembleDebug   (CI: ubuntu-latest, JDK 17)
+# Tests (fixtures only, no live network): ./gradlew testDebugUnitTest
+*.apk
+*.aab
+/build/
+/app/build/
+.gradle/
+local.properties
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/

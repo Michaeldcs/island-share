@@ -1,0 +1,64 @@
+name: Build Island Share
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+jobs:
+  # Ilha WPF/.NET 8 — build e testes no runner Windows (não há como
+  # compilar WPF nesta VM Linux; o Gradle local também é bloqueado).
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Test (protocol, xUnit)
+        run: dotnet test windows/IslandShare.sln -c Release --logger trx
+      - name: Publish (single-file, self-contained)
+        run: dotnet publish windows/src/IslandShare/IslandShare.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+      - name: Zip exe
+        run: Compress-Archive -Path windows/src/IslandShare/bin/Release/net8.0-windows10.0.19041.0/win-x64/publish/IslandShare.exe -DestinationPath IslandShare-win-x64.zip
+      - name: Upload Windows zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: IslandShare-win-x64
+          path: IslandShare-win-x64.zip
+          if-no-files-found: error
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-windows
+          path: windows/tests/IslandShare.Protocol.Tests/TestResults/
+          if-no-files-found: warn
+  # App companheiro Android — mesmo padrão do Universal Downloader:
+  # JDK 17 temurin; NÃO usar android-actions/setup-android@v3 (o pacote
+  # `tools` é obsoleto e quebra); o runner já tem o SDK pré-instalado.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build debug APK + unit tests
+        run: |
+          chmod +x android/gradlew
+          ./android/gradlew -p android assembleDebug testDebugUnitTest --console=plain
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: IslandShare-android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-android
+          path: android/app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
