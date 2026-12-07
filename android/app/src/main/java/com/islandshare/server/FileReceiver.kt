@@ -16,21 +16,15 @@ import java.security.MessageDigest
  * Writes received upload streams to disk, verifies the optional SHA-256
  * (docs §4.2: receiver answers 422 on mismatch), then publishes the file
  * to its final location:
- *  - image/* -> MediaStore Images, relative path "Download/Island Share"
+ *  - images -> MediaStore Images, relative path "Download/Island Share"
  *    (visible in the Gallery)
- *  - video/* -> MediaStore Video, same folder
+ *  - videos -> MediaStore Video, same folder
  *  - anything else -> MediaStore Downloads, "Download/Island Share"
  *
  * Files first land in the app cache dir as ".part" so a failed/interrupted
  * transfer never leaves a half file in the user's folder.
  */
 class FileReceiver(private val context: Context) {
-
-    companion object {
-        private const val TAG = "FileReceiver"
-        const val RECEIVE_FOLDER = "Island Share"
-        const val RELATIVE_PATH = "Download/$RECEIVE_FOLDER"
-    }
 
     data class ReceivedFile(val uri: Uri, val displayName: String, val mimeType: String, val size: Long)
 
@@ -122,6 +116,10 @@ class FileReceiver(private val context: Context) {
     fun guessMime(name: String): String = Companion.guessMime(name)
 
     companion object {
+        private const val TAG = "FileReceiver"
+        const val RECEIVE_FOLDER = "Island Share"
+        const val RELATIVE_PATH = "Download/$RECEIVE_FOLDER"
+
         /** Removes path separators / traversal from a sender-provided file name. */
         fun sanitizeFileName(name: String): String {
             val base = name.substringAfterLast('/').substringAfterLast('\\').trim()
