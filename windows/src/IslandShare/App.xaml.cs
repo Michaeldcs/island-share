@@ -196,12 +196,16 @@ public partial class App : System.Windows.Application
             // v2.0.2: os valores eram double.NaN por padrão e o System.Text.Json
             // rejeita NaN — o arquivo nunca era escrito e o CI falhava sem dizer
             // por quê. Agora são nullable: sem valor, sai null no JSON.
+            // v2.0.2b: numa sessão sem monitor real (runner), PrimaryScreenWidth
+            // pode ser ±Infinity — também rejeitado pelo JSON. Só usa se finito.
+            double? sw = double.IsFinite(SystemParameters.PrimaryScreenWidth) ? SystemParameters.PrimaryScreenWidth : null;
+            double? sh = double.IsFinite(SystemParameters.PrimaryScreenHeight) ? SystemParameters.PrimaryScreenHeight : null;
             var json = JsonSerializer.Serialize(new
             {
                 ok, detail, left, top, width, height, opacity, fullscreen,
                 version = "2.0.2",
-                screenWidth = SystemParameters.PrimaryScreenWidth,
-                screenHeight = SystemParameters.PrimaryScreenHeight,
+                screenWidth = sw,
+                screenHeight = sh,
             }, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(_smokeOut, json);
         }
@@ -231,6 +235,10 @@ public partial class App : System.Windows.Application
             double? left = null, top = null, width = null, height = null, opacity = null;
             var fullscreen = false;
             var model = IslandModels.Get(Settings.IslandModel);
+            // Largura real do monitor: SystemParameters pode ser Infinito numa
+            // sessão sem monitor (runner); WinForms devolve o valor real.
+            var screenW = System.Windows.Forms.Screen.PrimaryScreen?.Bounds.Width is int bw && bw > 0
+                ? (double)bw : 1920;
             await Dispatcher.InvokeAsync(() =>
             {
                 if (MainWindow is not Views.MainWindow w)
@@ -243,8 +251,8 @@ public partial class App : System.Windows.Application
                 if (width is null || Math.Abs(width.Value - model.PillWidth) > 1) { ok = false; problems.Add($"width={width}, expected {model.PillWidth} (model {model.Id})"); }
                 if (height is null || Math.Abs(height.Value - model.PillHeight) > 1) { ok = false; problems.Add($"height={height}, expected {model.PillHeight} (fullscreen bug?)"); }
                 if (top < 0 || top > 20) { ok = false; problems.Add($"top={top}, expected 0..20"); }
-                if (left < -1 || left > SystemParameters.PrimaryScreenWidth - model.PillWidth + 1)
-                { ok = false; problems.Add($"left={left}, expected 0..{SystemParameters.PrimaryScreenWidth - model.PillWidth}"); }
+                if (left is null || !double.IsFinite(left.Value) || left < -1 || left > screenW - model.PillWidth + 1)
+                { ok = false; problems.Add($"left={left}, expected 0..{screenW - model.PillWidth}"); }
                 if (opacity < 0.9) { ok = false; problems.Add($"opacity={opacity}, expected 1"); }
                 fullscreen = FullscreenDetector.IsForegroundFullscreen();
                 if (fullscreen) { ok = false; problems.Add("foreground wrongly detected as fullscreen on bare desktop"); }

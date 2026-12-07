@@ -73,6 +73,16 @@ public sealed class IslandGeometryTests
         var (left, _) = IslandGeometry.ComputeLeftTop(0, 0, 2560, 440, notchDocked: false);
         Assert.Equal(1060, left);
     }
+
+    [Fact]
+    public void ComputeLeftTop_NonFiniteScale_FallsBackToOne()
+    {
+        var (left, top) = IslandGeometry.ComputeLeftTop(0, 0, 1920, 440, notchDocked: false, double.PositiveInfinity);
+        Assert.Equal(740, left);
+        Assert.Equal(6, top);
+        var (left2, _) = IslandGeometry.ComputeLeftTop(0, 0, 1920, 440, notchDocked: false, double.NaN);
+        Assert.Equal(740, left2);
+    }
 }
 
 public sealed class StartupMessagesTests

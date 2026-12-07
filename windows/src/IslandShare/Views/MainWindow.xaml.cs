@@ -258,12 +258,20 @@ public partial class MainWindow : Window
     {
         // Coordenadas do monitor desta janela (WPF usa unidades independentes
         // de DPI; a escala vem da relação do monitor principal).
-        var scale = System.Windows.Forms.Screen.PrimaryScreen is { } primary && primary.Bounds.Width > 0
-            ? SystemParameters.PrimaryScreenWidth / primary.Bounds.Width
-            : 1.0;
+        var scale = DpiScale();
         var bounds = _screen.Bounds;
         (Left, Top) = IslandGeometry.ComputeLeftTop(
             bounds.Left, bounds.Top, bounds.Width, Width, App.Settings.NotchDocked, scale);
+    }
+
+    /// <summary>Escala DPI; numa sessão sem monitor real o valor pode ser
+    /// Infinito/NaN — nesse caso usa 1.0 em vez de jogar a ilha para fora da tela.</summary>
+    private static double DpiScale()
+    {
+        var scale = System.Windows.Forms.Screen.PrimaryScreen is { } primary && primary.Bounds.Width > 0
+            ? SystemParameters.PrimaryScreenWidth / primary.Bounds.Width
+            : 1.0;
+        return double.IsFinite(scale) && scale > 0 ? scale : 1.0;
     }
 
     // ---------- Modelo da ilha (v2.0.2) ----------
@@ -318,8 +326,7 @@ public partial class MainWindow : Window
         var easing = EasingForModel();
         BeginAnimation(WidthProperty, new DoubleAnimation(Width, to, dur) { EasingFunction = easing });
         var (left, _) = IslandGeometry.ComputeLeftTop(_screen.Bounds.Left, _screen.Bounds.Top, _screen.Bounds.Width, to, App.Settings.NotchDocked,
-            System.Windows.Forms.Screen.PrimaryScreen is { } primary && primary.Bounds.Width > 0
-                ? SystemParameters.PrimaryScreenWidth / primary.Bounds.Width : 1.0);
+            DpiScale());
         BeginAnimation(LeftProperty, new DoubleAnimation(Left, left, dur) { EasingFunction = easing });
     }
 

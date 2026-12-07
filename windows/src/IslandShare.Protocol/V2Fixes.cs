@@ -34,9 +34,14 @@ public static class IslandGeometry
     /// <returns>(Left, Top) em unidades independentes de DPI.</returns>
     public static (double Left, double Top) ComputeLeftTop(
         double screenLeft, double screenTop, double screenWidth,
-        double windowWidth, bool notchDocked, double scale = 1.0) =>
-        (screenLeft * scale + (screenWidth * scale - windowWidth) / 2,
-         notchDocked ? screenTop * scale : screenTop * scale + 6);
+        double windowWidth, bool notchDocked, double scale = 1.0)
+    {
+        // Escala inválida (Infinito/NaN, sessão sem monitor) não pode jogar
+        // a ilha para fora da tela: usa 1.0.
+        if (!double.IsFinite(scale) || scale <= 0) scale = 1.0;
+        return (screenLeft * scale + (screenWidth * scale - windowWidth) / 2,
+            notchDocked ? screenTop * scale : screenTop * scale + 6);
+    }
 }
 
 /// <summary>Mensagens de diagnóstico que nunca podem ser silenciosas.</summary>
